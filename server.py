@@ -4179,6 +4179,257 @@ def admin_db_size():
         cur.close()
         conn.close()
 
+def _parse_bulk_emails(raw_emails):
+    """Parse, validate, and deduplicate email addresses from text or list input."""
+    if isinstance(raw_emails, list):
+        tokens = []
+        for item in raw_emails:
+            tokens.extend(re.split(r'[\s,;]+', str(item or '')))
+    else:
+        tokens = re.split(r'[\s,;]+', str(raw_emails or ''))
+
+    email_re = re.compile(r'^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$')
+    seen = set()
+    valid = []
+    invalid = []
+    for tok in tokens:
+        cleaned = tok.strip().strip('<>"\'()[]')
+        if not cleaned:
+            continue
+        lower = cleaned.lower()
+        if email_re.match(lower):
+            if lower not in seen:
+                seen.add(lower)
+                valid.append(lower)
+        else:
+            invalid.append(cleaned)
+    return valid, invalid
+
+
+def _build_promo_email_html(subject, message, is_html=False):
+    """Wrap plain text promotional message in a clean responsive HTML card."""
+    if is_html:
+        return message
+    import html as _html
+    escaped = _html.escape(message)
+    escaped = re.sub(
+        r'(https?://[^\s<]+)',
+        r'<a href="\1" style="color:#6c5ce7;text-decoration:underline;">\1</a>',
+        escaped
+    )
+    body_html = escaped.replace('\r\n', '\n').replace('\n', '<br>')
+    safe_subj = _html.escape(subject)
+    return (
+        '<!DOCTYPE html><html><body style="margin:0;padding:24px;background:#f4f5f7;'
+        'font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;color:#1e293b;">'
+        '<div style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:12px;'
+        'overflow:hidden;border:1px solid #e2e8f0;">'
+        '<div style="background:linear-gradient(135deg,#6c5ce7,#00cec9);padding:20px 24px;color:#ffffff;">'
+        '<div style="font-size:12px;letter-spacing:1px;text-transform:uppercase;opacity:0.9;">SRM Student Hub</div>'
+        f'<h2 style="margin:6px 0 0;font-size:20px;line-height:1.3;">{safe_subj}</h2>'
+        '</div>'
+        f'<div style="padding:24px;font-size:15px;line-height:1.65;color:#334155;">{body_html}</div>'
+        '<div style="padding:14px 24px;background:#f8fafc;border-top:1px solid #e2e8f0;'
+        'font-size:12px;color:#64748b;">Sent via SRM Student Hub &bull; Reply to this email to opt out of future updates.</div>'
+        '</div></body></html>'
+    )
+
+
+@app.route('/api/admin/send_bulk_email', methods=['POST'])
+def admin_send_bulk_email():
+    """Send bulk promotional emails via Resend Batch API or Gmail SMTP."""
+    body = request.get_json(silent=True) or {}
+    secret_key = request.args.get('key') or body.get('key')
+    valid_key = os.environ.get('ADMIN_SECRET_KEY', 'lalitadmin123')
+    if secret_key != valid_key:
+        return jsonify({'error': 'Unauthorized. Invalid Admin Key.'}), 403
+
+    provider = (body.get('provider') or 'gmail').strip().lower()
+    from_email = (body.get('from_email') or os.environ.get('RESEND_FROM_EMAIL') or 'SRM Student Hub <srmstudenthub@gmail.com>').strip()
+    reply_to = (body.get('reply_to') or '').strip()
+    subject = (body.get('subject') or '').strip()
+    message = (body.get('message') or '').strip()
+    is_html = bool(body.get('is_html', False))
+    dry_run = bool(body.get('dry_run', False))
+
+    if not subject:
+        return jsonify({'error': 'Subject is required.'}), 400
+    if not message:
+        return jsonify({'error': 'Message body is required.'}), 400
+
+    valid_emails, invalid_items = _parse_bulk_emails(body.get('emails', ''))
+    if not valid_emails:
+        return jsonify({
+            'error': 'No valid recipient email addresses found.',
+            'invalid_count': len(invalid_items),
+            'invalid_samples': invalid_items[:10]
+        }), 400
+
+    batch_size = 100
+    total_batches = (len(valid_emails) + batch_size - 1) // batch_size
+
+    if dry_run:
+        return jsonify({
+            'ok': True,
+            'dry_run': True,
+            'provider': provider,
+            'from_email': from_email,
+            'total_valid': len(valid_emails),
+            'invalid_count': len(invalid_items),
+            'invalid_samples': invalid_items[:10],
+            'total_batches': total_batches if provider == 'resend' else len(valid_emails),
+            'sample_emails': valid_emails[:5],
+            'note': 'Gmail free accounts cap at ~500 emails/24h. Send in batches of 400-500/day.' if provider == 'gmail' and len(valid_emails) > 500 else None
+        })
+
+    html_body = _build_promo_email_html(subject, message, is_html=is_html)
+
+    if provider == 'gmail':
+        import smtplib
+        from email.mime.multipart import MIMEMultipart
+        from email.mime.text import MIMEText
+
+        gmail_user = (body.get('gmail_user') or os.environ.get('GMAIL_USER') or 'srmstudenthub@gmail.com').strip()
+        gmail_pass = (body.get('api_key') or body.get('gmail_app_password') or os.environ.get('GMAIL_APP_PASSWORD') or '').strip().replace(' ', '')
+        if not gmail_pass:
+            return jsonify({'error': 'Missing Gmail App Password. Generate a 16-char App Password in Google Account -> Security -> App Passwords.'}), 400
+
+        sent_count = 0
+        failed_count = 0
+        errors = []
+        try:
+            with smtplib.SMTP_SSL('smtp.gmail.com', 465, timeout=30) as server:
+                server.login(gmail_user, gmail_pass)
+                for idx, addr in enumerate(valid_emails):
+                    msg = MIMEMultipart('alternative')
+                    msg['Subject'] = subject
+                    msg['From'] = f'SRM Student Hub <{gmail_user}>'
+                    msg['To'] = addr
+                    if reply_to:
+                        msg['Reply-To'] = reply_to
+                    if not is_html:
+                        msg.attach(MIMEText(message, 'plain', 'utf-8'))
+                    msg.attach(MIMEText(html_body, 'html', 'utf-8'))
+                    try:
+                        server.sendmail(gmail_user, [addr], msg.as_string())
+                        sent_count += 1
+                    except Exception as send_err:
+                        failed_count += 1
+                        errors.append({'email': addr, 'error': str(send_err)})
+                        if 'daily' in str(send_err).lower() or 'limit' in str(send_err).lower():
+                            break
+                    if idx + 1 < len(valid_emails):
+                        time.sleep(0.25)
+        except Exception as auth_err:
+            return jsonify({
+                'ok': False,
+                'provider': 'gmail',
+                'error': f'Gmail SMTP login/connection failed: {auth_err}',
+                'sent_count': sent_count,
+                'failed_count': len(valid_emails) - sent_count
+            }), 400
+
+        return jsonify({
+            'ok': failed_count == 0,
+            'provider': 'gmail',
+            'from_email': f'SRM Student Hub <{gmail_user}>',
+            'total_valid': len(valid_emails),
+            'invalid_count': len(invalid_items),
+            'sent_count': sent_count,
+            'failed_count': failed_count,
+            'errors': errors[:15]
+        }), (200 if sent_count > 0 else 400)
+
+    resend_api_key = (body.get('api_key') or os.environ.get('RESEND_API_KEY') or '').strip()
+    if not resend_api_key:
+        return jsonify({'error': 'Missing Resend API key. Provide api_key or set RESEND_API_KEY env var.'}), 400
+
+    headers = {
+        'Authorization': f'Bearer {resend_api_key}',
+        'Content-Type': 'application/json'
+    }
+
+    sent_count = 0
+    failed_count = 0
+    batch_results = []
+
+    for idx in range(0, len(valid_emails), batch_size):
+        chunk = valid_emails[idx:idx + batch_size]
+        batch_num = (idx // batch_size) + 1
+        payload = []
+        for addr in chunk:
+            item = {
+                'from': from_email,
+                'to': [addr],
+                'subject': subject,
+                'html': html_body,
+            }
+            if not is_html:
+                item['text'] = message
+            if reply_to:
+                item['reply_to'] = [reply_to]
+            payload.append(item)
+
+        resp = None
+        for attempt in range(2):
+            try:
+                resp = requests.post(
+                    'https://api.resend.com/emails/batch',
+                    headers=headers,
+                    json=payload,
+                    timeout=30
+                )
+                if resp.status_code == 429 and attempt == 0:
+                    time.sleep(1.2)
+                    continue
+                break
+            except Exception as exc:
+                resp = None
+                err_msg = str(exc)
+
+        if resp is None:
+            failed_count += len(chunk)
+            batch_results.append({'batch': batch_num, 'count': len(chunk), 'status': 'error', 'error': err_msg})
+        elif 200 <= resp.status_code < 300:
+            sent_count += len(chunk)
+            try:
+                resp_json = resp.json()
+            except Exception:
+                resp_json = {}
+            batch_results.append({
+                'batch': batch_num,
+                'count': len(chunk),
+                'status': 'sent',
+                'data': resp_json.get('data', resp_json)
+            })
+        else:
+            failed_count += len(chunk)
+            try:
+                err_body = resp.json()
+            except Exception:
+                err_body = resp.text[:400]
+            batch_results.append({
+                'batch': batch_num,
+                'count': len(chunk),
+                'status': f'http_{resp.status_code}',
+                'error': err_body
+            })
+
+        if idx + batch_size < len(valid_emails):
+            time.sleep(0.6)
+
+    return jsonify({
+        'ok': failed_count == 0,
+        'from_email': from_email,
+        'total_valid': len(valid_emails),
+        'invalid_count': len(invalid_items),
+        'invalid_samples': invalid_items[:10],
+        'sent_count': sent_count,
+        'failed_count': failed_count,
+        'batches': batch_results
+    }), (200 if sent_count > 0 else 400)
+
+
 def render_admin_login(error=None):
     err_div = f'<div style="color:#ff4757; font-size:0.82rem; margin-bottom:12px; font-weight:600;">{error}</div>' if error else ''
     return f"""<!DOCTYPE html>
@@ -4245,6 +4496,10 @@ def render_admin_dashboard(stats_data, admin_key):
 
     json_str = json.dumps(stats_data).replace("</", "<\\/")
     safe_key = json.dumps(admin_key or "")
+    has_resend_key = bool(os.environ.get('RESEND_API_KEY', '').strip())
+    default_from_email = os.environ.get('RESEND_FROM_EMAIL', 'SRM Student Hub <onboarding@resend.dev>')
+    safe_from_email = json.dumps(default_from_email)
+    resend_placeholder = "Saved in RESEND_API_KEY env var (optional override: re_...)" if has_resend_key else "Paste Resend API Key (re_...)"
 
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -4465,6 +4720,7 @@ def render_admin_dashboard(stats_data, admin_key):
     </div>
     <div class="header-actions">
       <button class="btn" id="autoRefreshBtn" onclick="toggleAutoRefresh()">Auto-Refresh: OFF</button>
+      <button class="btn btn-accent" onclick="openEmailModal()">Bulk Email</button>
       <button class="btn btn-info" onclick="openDiagModal()">Portal Diag</button>
       <button class="btn" onclick="openDbModal()">DB Size</button>
       <button class="btn" onclick="exportCsv()">Export CSV</button>
@@ -4622,6 +4878,49 @@ def render_admin_dashboard(stats_data, admin_key):
       <button class="close-btn" onclick="closeDbModal()">&times;</button>
     </div>
     <pre id="dbOutput" class="diag-out">Loading database storage details...</pre>
+  </div>
+</div>
+
+<!-- Bulk Email Modal -->
+<div id="emailModal" class="modal-backdrop" onclick="if(event.target===this) closeEmailModal()">
+  <div class="modal-box" style="max-width:720px;">
+    <div class="modal-head">
+      <div class="modal-title">Bulk Email Blaster (Gmail SMTP / Resend)</div>
+      <button class="close-btn" onclick="closeEmailModal()">&times;</button>
+    </div>
+    <div style="display:grid; gap:10px; margin-bottom:12px;">
+      <select id="emailProvider" class="diag-input" onchange="onProviderChange()">
+        <option value="gmail">Gmail SMTP (srmstudenthub@gmail.com — max ~500/day)</option>
+        <option value="resend">Resend API (requires verified custom domain)</option>
+      </select>
+      <input type="password" id="emailApiKey" class="diag-input" placeholder="Paste 16-char Google App Password (or set GMAIL_APP_PASSWORD env var)">
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <input type="text" id="emailFrom" class="diag-input" placeholder="From (e.g. SRM Student Hub <hello@yourdomain.com>)">
+        <input type="text" id="emailReplyTo" class="diag-input" placeholder="Reply-To (optional, e.g. srmstudenthub@gmail.com)">
+      </div>
+      <input type="text" id="emailSubject" class="diag-input" placeholder="Email Subject (e.g. Check out SRM Student Hub!)">
+      <div>
+        <div style="display:flex; justify-content:space-between; font-size:0.75rem; color:var(--muted); margin-bottom:4px;">
+          <span>Student Emails (paste 1 per line, or comma/space separated)</span>
+          <span id="emailCountBadge" style="color:var(--accent); font-weight:700;">0 valid emails</span>
+        </div>
+        <textarea id="emailListInput" class="diag-input" rows="4" style="width:100%; resize:vertical; font-family:monospace;" placeholder="student1@srmist.edu.in&#10;student2@srmist.edu.in" oninput="updateEmailCount()"></textarea>
+      </div>
+      <div>
+        <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.75rem; color:var(--muted); margin-bottom:4px;">
+          <span>Custom Message</span>
+          <label style="display:flex; align-items:center; gap:5px; cursor:pointer; color:#cbd5e1;">
+            <input type="checkbox" id="emailIsHtml"> Raw HTML mode
+          </label>
+        </div>
+        <textarea id="emailBodyInput" class="diag-input" rows="5" style="width:100%; resize:vertical;" placeholder="Hey SRMites! Check out SRM Student Hub for attendance tracking, marks, notes, and campus updates: https://..."></textarea>
+      </div>
+      <div style="display:flex; gap:8px; justify-content:flex-end;">
+        <button class="btn" onclick="sendBulkEmails(true)">Validate / Dry Run</button>
+        <button class="btn btn-accent" id="sendBulkBtn" onclick="sendBulkEmails(false)">Send Bulk Email</button>
+      </div>
+    </div>
+    <pre id="emailOutput" class="diag-out">Paste student emails, enter your message, and click "Validate / Dry Run" or "Send Bulk Email". Note: Resend requires a verified domain to send to external student addresses.</pre>
   </div>
 </div>
 
@@ -4868,6 +5167,68 @@ def render_admin_dashboard(stats_data, admin_key):
     loadDbSize();
   }}
   function closeDbModal() {{ document.getElementById('dbModal').classList.remove('open'); }}
+
+  function openEmailModal() {{
+    const fromInput = document.getElementById('emailFrom');
+    if (!fromInput.value) fromInput.value = {safe_from_email};
+    document.getElementById('emailModal').classList.add('open');
+    updateEmailCount();
+  }}
+  function closeEmailModal() {{ document.getElementById('emailModal').classList.remove('open'); }}
+
+  function updateEmailCount() {{
+    const raw = document.getElementById('emailListInput').value || '';
+    const tokens = raw.split(/[\\s,;]+/).map(t => t.trim().replace(/^[<>"'()\\[\\]]+|[<>"'()\\[\\]]+$/g, '').toLowerCase()).filter(Boolean);
+    const emailRe = /^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{{2,}}$/;
+    const unique = new Set(tokens.filter(t => emailRe.test(t)));
+    document.getElementById('emailCountBadge').textContent = unique.size + ' valid unique emails';
+  }}
+
+  function onProviderChange() {{
+    const p = document.getElementById('emailProvider').value;
+    const keyInput = document.getElementById('emailApiKey');
+    const fromInput = document.getElementById('emailFrom');
+    if (p === 'gmail') {{
+      keyInput.placeholder = 'Paste 16-char Google App Password (or set GMAIL_APP_PASSWORD env var)';
+      if (!fromInput.value || fromInput.value.includes('onboarding@resend.dev')) {{
+        fromInput.value = 'SRM Student Hub <srmstudenthub@gmail.com>';
+      }}
+    }} else {{
+      keyInput.placeholder = {json.dumps(resend_placeholder)};
+    }}
+  }}
+
+  async function sendBulkEmails(dryRun) {{
+    const out = document.getElementById('emailOutput');
+    const btn = document.getElementById('sendBulkBtn');
+    const payload = {{
+      key: ADMIN_KEY,
+      provider: document.getElementById('emailProvider').value,
+      api_key: document.getElementById('emailApiKey').value.trim(),
+      from_email: document.getElementById('emailFrom').value.trim(),
+      reply_to: document.getElementById('emailReplyTo').value.trim(),
+      subject: document.getElementById('emailSubject').value.trim(),
+      emails: document.getElementById('emailListInput').value,
+      message: document.getElementById('emailBodyInput').value,
+      is_html: document.getElementById('emailIsHtml').checked,
+      dry_run: !!dryRun
+    }};
+    out.textContent = dryRun ? 'Validating recipient list...' : 'Sending bulk email batches via Resend... Please wait.';
+    btn.disabled = true;
+    try {{
+      const resp = await fetch('/api/admin/send_bulk_email', {{
+        method: 'POST',
+        headers: {{ 'Content-Type': 'application/json' }},
+        body: JSON.stringify(payload)
+      }});
+      const data = await resp.json();
+      out.textContent = JSON.stringify(data, null, 2);
+    }} catch (e) {{
+      out.textContent = 'Request failed: ' + e;
+    }} finally {{
+      btn.disabled = false;
+    }}
+  }}
   async function loadDbSize() {{
     const out = document.getElementById('dbOutput');
     out.textContent = 'Fetching database table sizes...';
