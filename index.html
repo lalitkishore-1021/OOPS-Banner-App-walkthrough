@@ -12307,63 +12307,313 @@
         </div>
 
         <div id="helper-view" class="app-view">
-            <div class="view-header" style="margin-bottom: 14px;">
+            <style>
+                #helper-view .helper-shell {
+                    max-width: 980px;
+                    margin: 0 auto 92px auto;
+                    text-align: left;
+                }
+                #helper-view .helper-hero-card {
+                    padding: 26px 24px;
+                    border-radius: 22px;
+                    background: linear-gradient(145deg, var(--card-bg), var(--glass));
+                    border: 1px solid var(--glass-border);
+                    box-shadow: 0 18px 40px var(--shadow);
+                    margin-bottom: 18px;
+                    position: relative;
+                    overflow: hidden;
+                    text-align: left;
+                }
+                #helper-view .helper-badge {
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 8px;
+                    font-family: 'Montserrat', sans-serif;
+                    font-size: 0.72rem;
+                    font-weight: 800;
+                    letter-spacing: 0.9px;
+                    text-transform: uppercase;
+                    color: var(--primary);
+                    background: rgba(245, 158, 11, 0.12);
+                    border: 1px solid rgba(245, 158, 11, 0.28);
+                    padding: 6px 12px;
+                    border-radius: 999px;
+                    margin-bottom: 14px;
+                }
+                #helper-view .helper-hero-title {
+                    font-family: 'Montserrat', sans-serif;
+                    font-size: clamp(1.35rem, 3vw, 1.85rem);
+                    font-weight: 900;
+                    color: var(--text-main);
+                    margin: 0 0 8px 0;
+                    letter-spacing: -0.4px;
+                }
+                #helper-view .helper-hero-sub {
+                    color: var(--text-sub);
+                    font-size: 0.92rem;
+                    line-height: 1.55;
+                    margin: 0 0 20px 0;
+                    max-width: 680px;
+                }
+                #helper-view .helper-cta-row {
+                    display: flex;
+                    flex-wrap: wrap;
+                    gap: 10px;
+                    align-items: center;
+                    justify-content: flex-start;
+                }
+                #helper-view .helper-cta-btn {
+                    width: auto !important;
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 8px;
+                    text-decoration: none;
+                    font-size: 0.85rem;
+                    padding: 12px 20px;
+                    border-radius: 12px;
+                    letter-spacing: 0.4px;
+                }
+                #helper-view .helper-secondary-btn {
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 7px;
+                    text-decoration: none;
+                    font-family: 'Montserrat', sans-serif;
+                    font-size: 0.82rem;
+                    font-weight: 700;
+                    color: var(--text-main);
+                    background: var(--glass);
+                    border: 1px solid var(--glass-border);
+                    padding: 11px 16px;
+                    border-radius: 12px;
+                    transition: border-color 0.2s, transform 0.2s, background 0.2s;
+                }
+                #helper-view .helper-secondary-btn:hover {
+                    border-color: var(--primary);
+                    transform: translateY(-2px);
+                }
+                #helper-view .helper-sem-card {
+                    padding: 20px 22px;
+                    border-radius: 20px;
+                    margin-bottom: 18px;
+                    text-align: left;
+                }
+                #helper-view .helper-sem-card:hover {
+                    transform: none;
+                }
+                #helper-view .helper-reg-link {
+                    font-family: 'Montserrat', sans-serif;
+                    font-size: 0.76rem;
+                    font-weight: 800;
+                    color: var(--primary);
+                    text-decoration: none;
+                }
+                #helper-view .helper-sem-grid {
+                    display: flex;
+                    flex-wrap: wrap;
+                    gap: 8px;
+                    margin-top: 12px;
+                    justify-content: flex-start;
+                }
+                #helper-view .helper-sem-pill {
+                    text-decoration: none;
+                    font-family: 'Montserrat', sans-serif;
+                    font-size: 0.78rem;
+                    font-weight: 700;
+                    color: var(--text-main);
+                    background: var(--glass);
+                    border: 1px solid var(--glass-border);
+                    padding: 8px 13px;
+                    border-radius: 10px;
+                    transition: border-color 0.2s, color 0.2s, background 0.2s, transform 0.15s;
+                }
+                #helper-view .helper-sem-pill:hover {
+                    border-color: var(--primary);
+                    color: var(--primary);
+                    transform: translateY(-2px);
+                }
+                #helper-view .helper-sections-grid {
+                    display: grid;
+                    grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+                    gap: 14px;
+                }
+                #helper-view .helper-section-card {
+                    padding: 18px;
+                    text-decoration: none;
+                    display: flex;
+                    align-items: flex-start;
+                    gap: 14px;
+                    border-radius: 18px;
+                    box-sizing: border-box;
+                    text-align: left;
+                }
+                #helper-view .helper-section-icon {
+                    width: 44px;
+                    height: 44px;
+                    border-radius: 12px;
+                    background: rgba(245, 158, 11, 0.14);
+                    border: 1px solid rgba(245, 158, 11, 0.24);
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    color: var(--primary);
+                    flex-shrink: 0;
+                }
+                #helper-view .helper-section-title {
+                    font-family: 'Montserrat', sans-serif;
+                    font-weight: 800;
+                    font-size: 0.94rem;
+                    color: var(--text-main);
+                    display: flex;
+                    align-items: center;
+                    justify-content: space-between;
+                    gap: 8px;
+                }
+                #helper-view .helper-section-sub {
+                    font-size: 0.79rem;
+                    color: var(--text-sub);
+                    line-height: 1.45;
+                    margin-top: 4px;
+                    text-align: left;
+                }
+                body.light-mode #helper-view .helper-badge,
+                body.light-mode #helper-view .helper-reg-link,
+                body.light-mode #helper-view .helper-section-icon {
+                    color: #b45309;
+                }
+                body.theme-gta6 #helper-view .helper-badge,
+                body.theme-nothing #helper-view .helper-badge,
+                body.theme-shubh #helper-view .helper-badge {
+                    background: var(--glass);
+                    border-color: var(--primary);
+                }
+                body.theme-gta6 #helper-view .helper-section-icon,
+                body.theme-nothing #helper-view .helper-section-icon,
+                body.theme-shubh #helper-view .helper-section-icon {
+                    background: var(--glass);
+                    border-color: var(--glass-border);
+                }
+            </style>
+
+            <div class="view-header" style="margin-bottom: 18px;">
                 <button class="back-btn" style="margin-bottom: 15px;" onclick="switchNav('home-view', document.querySelector('.nav-item'))">&#8592; Back to Home</button>
-                <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 10px;">
-                    <div>
-                        <h2 class="gallery-title" style="margin-bottom: 4px;">Study Helper</h2>
-                        <p class="subtitle" style="margin: 0; color: var(--text-sub); font-size: 0.88rem;">Notes, Previous Year Questions (PYQs) & Academic Calculators</p>
-                    </div>
+                <div>
+                    <h2 class="gallery-title" style="margin-bottom: 4px;">Study Helper</h2>
+                    <p class="subtitle" style="margin: 0; color: var(--text-sub); font-size: 0.88rem;">Notes, Previous Year Questions (PYQs), Prep Kits &amp; Study Tools via thehelpers.tech</p>
                 </div>
             </div>
 
-            <!-- Resource Switcher & Fast Links Bar -->
-            <div style="display: flex; gap: 10px; margin-bottom: 16px; flex-wrap: wrap; align-items: center;">
-                <button type="button" id="tab-srmhelper-btn" onclick="switchHelperTab('srmhelper')" style="padding: 8px 16px; border-radius: 12px; font-weight: 700; font-size: 0.82rem; cursor: pointer; border: 1px solid var(--primary); background: rgba(255,170,0,0.18); color: var(--primary); transition: all 0.2s;">
-                    SRM Helper (Calculators & Tools)
-                </button>
-                <button type="button" id="tab-thehelpers-btn" onclick="switchHelperTab('thehelpers')" style="padding: 8px 16px; border-radius: 12px; font-weight: 700; font-size: 0.82rem; cursor: pointer; border: 1px solid var(--glass-border); background: rgba(255,255,255,0.05); color: var(--text-sub); transition: all 0.2s;">
-                    The Helpers (Notes & PYQs)
-                </button>
-                <div style="margin-left: auto; display: flex; gap: 8px;">
-                    <a id="helper-direct-link" href="https://srmhelper.pro" target="_blank" rel="noopener noreferrer" style="color: var(--text-main); font-size: 0.8rem; text-decoration: none; border: 1px solid var(--glass-border); padding: 7px 13px; border-radius: 10px; background: rgba(0,0,0,0.4); font-weight: bold; display: flex; align-items: center; gap: 5px; transition: all 0.2s;" onmouseover="this.style.background='var(--primary)'; this.style.color='#000';" onmouseout="this.style.background='rgba(0,0,0,0.4)'; this.style.color='var(--text-main)';">
-                        <span>Open Direct</span>
-                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>
+            <div class="helper-shell fade-in-up">
+                <!-- Primary Launcher Card -->
+                <div class="image-card helper-hero-card">
+                    <div class="helper-badge">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+                        <span>THE HELPERS • OFFICIAL PORTAL</span>
+                    </div>
+                    <h3 class="helper-hero-title">The Helpers — Notes, PYQs &amp; Revision Hub</h3>
+                    <p class="helper-hero-sub">
+                        Launch thehelpers.tech directly in a new tab for instant access to all 8 semesters of notes, previous year question papers, syllabi, 2026 regulation materials, Prep Kits, and study tools.
+                    </p>
+                    <div class="helper-cta-row">
+                        <a href="https://thehelpers.tech/" target="_blank" rel="noopener noreferrer" class="btn-primary helper-cta-btn">
+                            <span>Open thehelpers.tech</span>
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>
+                        </a>
+                        <a href="https://thehelpers.tech/semesters" target="_blank" rel="noopener noreferrer" class="helper-secondary-btn">
+                            <span>All Semesters</span>
+                            <span aria-hidden="true">&#8599;</span>
+                        </a>
+                        <a href="https://thehelpers.tech/semesters?search=1" target="_blank" rel="noopener noreferrer" class="helper-secondary-btn">
+                            <span>Search Subjects</span>
+                            <span aria-hidden="true">&#8599;</span>
+                        </a>
+                    </div>
+                </div>
+
+                <!-- Semester Quick-Jump Launcher -->
+                <div class="image-card helper-sem-card">
+                    <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
+                        <div>
+                            <div style="font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 0.96rem; color: var(--text-main);">Jump to Your Semester</div>
+                            <div style="font-size: 0.78rem; color: var(--text-sub); margin-top: 2px;">Opens directly in a new tab on thehelpers.tech</div>
+                        </div>
+                        <a href="https://thehelpers.tech/regulation-2026" target="_blank" rel="noopener noreferrer" class="helper-reg-link">2026 Regulation &#8599;</a>
+                    </div>
+                    <div class="helper-sem-grid">
+                        <a href="https://thehelpers.tech/semesters/1?browse=1" target="_blank" rel="noopener noreferrer" class="helper-sem-pill">Sem I &#8599;</a>
+                        <a href="https://thehelpers.tech/semesters/2?browse=1" target="_blank" rel="noopener noreferrer" class="helper-sem-pill">Sem II &#8599;</a>
+                        <a href="https://thehelpers.tech/semesters/3?browse=1" target="_blank" rel="noopener noreferrer" class="helper-sem-pill">Sem III &#8599;</a>
+                        <a href="https://thehelpers.tech/semesters/4?browse=1" target="_blank" rel="noopener noreferrer" class="helper-sem-pill">Sem IV &#8599;</a>
+                        <a href="https://thehelpers.tech/semesters/5?browse=1" target="_blank" rel="noopener noreferrer" class="helper-sem-pill">Sem V &#8599;</a>
+                        <a href="https://thehelpers.tech/semesters/6?browse=1" target="_blank" rel="noopener noreferrer" class="helper-sem-pill">Sem VI &#8599;</a>
+                        <a href="https://thehelpers.tech/semesters/7?browse=1" target="_blank" rel="noopener noreferrer" class="helper-sem-pill">Sem VII &#8599;</a>
+                        <a href="https://thehelpers.tech/semesters/8?browse=1" target="_blank" rel="noopener noreferrer" class="helper-sem-pill">Sem VIII &#8599;</a>
+                        <a href="https://thehelpers.tech/electives" target="_blank" rel="noopener noreferrer" class="helper-sem-pill">Electives &#8599;</a>
+                    </div>
+                </div>
+
+                <!-- Direct Section Cards -->
+                <div class="helper-sections-grid">
+                    <a href="https://thehelpers.tech/semesters" target="_blank" rel="noopener noreferrer" class="image-card helper-section-card">
+                        <div class="helper-section-icon">
+                            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+                        </div>
+                        <div style="flex: 1; min-width: 0;">
+                            <div class="helper-section-title"><span>Semesters &amp; PYQs</span><span>&#8599;</span></div>
+                            <div class="helper-section-sub">Subject-wise notes, previous year question papers, syllabi &amp; lecture slides</div>
+                        </div>
+                    </a>
+
+                    <a href="https://thehelpers.tech/regulation-2026" target="_blank" rel="noopener noreferrer" class="image-card helper-section-card">
+                        <div class="helper-section-icon">
+                            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>
+                        </div>
+                        <div style="flex: 1; min-width: 0;">
+                            <div class="helper-section-title"><span>2026 Regulation</span><span>&#8599;</span></div>
+                            <div class="helper-section-sub">CT1 &amp; CT2 papers, unit PPTs, videos &amp; updated 1st-year 2026 syllabus</div>
+                        </div>
+                    </a>
+
+                    <a href="https://thehelpers.tech/kits" target="_blank" rel="noopener noreferrer" class="image-card helper-section-card">
+                        <div class="helper-section-icon">
+                            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                        </div>
+                        <div style="flex: 1; min-width: 0;">
+                            <div class="helper-section-title"><span>Prep Kits &amp; Mock Papers</span><span>&#8599;</span></div>
+                            <div class="helper-section-sub">High-frequency PYQ revision guides &amp; Endgame end-sem mock papers</div>
+                        </div>
+                    </a>
+
+                    <a href="https://thehelpers.tech/study-plus" target="_blank" rel="noopener noreferrer" class="image-card helper-section-card">
+                        <div class="helper-section-icon">
+                            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                        </div>
+                        <div style="flex: 1; min-width: 0;">
+                            <div class="helper-section-title"><span>HelperStudy+</span><span>&#8599;</span></div>
+                            <div class="helper-section-sub">Exam planner, spaced-revision flashcards, formula sheets &amp; focus timer</div>
+                        </div>
+                    </a>
+
+                    <a href="https://thehelpers.tech/helper-docs" target="_blank" rel="noopener noreferrer" class="image-card helper-section-card">
+                        <div class="helper-section-icon">
+                            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                        </div>
+                        <div style="flex: 1; min-width: 0;">
+                            <div class="helper-section-title"><span>HelperDocs+</span><span>&#8599;</span></div>
+                            <div class="helper-section-sub">Merge, split &amp; compress PDFs, convert Docs/PPTs &amp; clean phone scans</div>
+                        </div>
+                    </a>
+
+                    <a href="https://thehelpers.tech/helper-gpa" target="_blank" rel="noopener noreferrer" class="image-card helper-section-card">
+                        <div class="helper-section-icon">
+                            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="16" y1="14" x2="16" y2="14.01"/><line x1="12" y1="14" x2="12" y2="14.01"/><line x1="8" y1="14" x2="8" y2="14.01"/></svg>
+                        </div>
+                        <div style="flex: 1; min-width: 0;">
+                            <div class="helper-section-title"><span>HelperGPA+</span><span>&#8599;</span></div>
+                            <div class="helper-section-sub">Online GPA, CGPA &amp; 2021 Regulation grade predictor tools</div>
+                        </div>
                     </a>
                 </div>
-            </div>
-            
-            <div class="image-card fade-in-up" style="padding: 0; overflow: hidden; border-radius: 20px; max-width: 1000px; margin: 0 auto 20px auto; border: 1px solid var(--glass-border); background: #000;">
-                <div style="background: rgba(255,170,0,0.08); padding: 12px 18px; border-bottom: 1px solid var(--glass-border); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
-                    <span id="helper-header-label" style="font-family: 'Montserrat', sans-serif; font-weight: bold; color: var(--primary); font-size: 0.88rem; text-transform: uppercase; letter-spacing: 0.5px;">SRM Helper Official</span>
-                    <div style="display: flex; gap: 8px; align-items: center;">
-                        <a href="https://thehelpers.tech/semesters" target="_blank" rel="noopener noreferrer" style="font-size: 0.75rem; color: #38bdf8; text-decoration: none; padding: 5px 11px; border-radius: 6px; background: rgba(56,189,248,0.12); border: 1px solid rgba(56,189,248,0.25); font-weight: 700;">The Helpers Mirror ↗</a>
-                        <a href="https://srmhelper.pro" target="_blank" rel="noopener noreferrer" style="font-size: 0.75rem; color: #22c55e; text-decoration: none; padding: 5px 11px; border-radius: 6px; background: rgba(34,197,94,0.12); border: 1px solid rgba(34,197,94,0.25); font-weight: 700;">SRM Helper Pro ↗</a>
-                    </div>
-                </div>
-                <iframe id="helper-iframe" src="https://srmhelper.pro" style="width: 100%; height: 74vh; border: none; background: #0a0a0c;" sandbox="allow-scripts allow-same-origin allow-popups allow-forms allow-modals"></iframe>
-            </div>
-
-            <!-- Fast Academic Quick-Cards for Community Resources -->
-            <div style="max-width: 1000px; margin: 0 auto 30px auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px;">
-                <a href="https://thehelpers.tech/semesters" target="_blank" rel="noopener noreferrer" class="image-card" style="padding: 18px; text-decoration: none; display: flex; align-items: center; gap: 14px; background: rgba(255,255,255,0.03); border: 1px solid var(--glass-border); border-radius: 16px; transition: transform 0.2s;" onmouseover="this.style.transform='translateY(-2px)'" onmouseout="this.style.transform='none'">
-                    <div style="width: 44px; height: 44px; border-radius: 12px; background: rgba(56,189,248,0.15); display: flex; align-items: center; justify-content: center; color: #38bdf8; flex-shrink: 0;">
-                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
-                    </div>
-                    <div>
-                        <div style="font-weight: 800; font-size: 0.95rem; color: #fff;">The Helpers - Semester PYQs</div>
-                        <div style="font-size: 0.78rem; color: var(--text-sub); margin-top: 3px;">All 8 Semesters QP papers, syllabus and lecture slides</div>
-                    </div>
-                </a>
-                <a href="https://srmhelper.pro" target="_blank" rel="noopener noreferrer" class="image-card" style="padding: 18px; text-decoration: none; display: flex; align-items: center; gap: 14px; background: rgba(255,255,255,0.03); border: 1px solid var(--glass-border); border-radius: 16px; transition: transform 0.2s;" onmouseover="this.style.transform='translateY(-2px)'" onmouseout="this.style.transform='none'">
-                    <div style="width: 44px; height: 44px; border-radius: 12px; background: rgba(255,170,0,0.15); display: flex; align-items: center; justify-content: center; color: #ffaa00; flex-shrink: 0;">
-                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="16" y1="14" x2="16" y2="14.01"/><line x1="12" y1="14" x2="12" y2="14.01"/><line x1="8" y1="14" x2="8" y2="14.01"/></svg>
-                    </div>
-                    <div>
-                        <div style="font-weight: 800; font-size: 0.95rem; color: #fff;">SRM Helper Pro - Calculators</div>
-                        <div style="font-size: 0.78rem; color: var(--text-sub); margin-top: 3px;">CGPA calculators, safe bunks and marks projection</div>
-                    </div>
-                </a>
             </div>
         </div>
 
@@ -13516,53 +13766,6 @@
             const frame = document.getElementById('movies-iframe');
             if (frame) {
                 frame.src = 'https://freekz.to/';
-            }
-            if (typeof triggerHaptic === 'function') triggerHaptic('light');
-        }
-
-        function switchHelperTab(tab) {
-            const iframe = document.getElementById('helper-iframe');
-            const label = document.getElementById('helper-header-label');
-            const directLink = document.getElementById('helper-direct-link');
-            const btnSrm = document.getElementById('tab-srmhelper-btn');
-            const btnThe = document.getElementById('tab-thehelpers-btn');
-
-            if (tab === 'srmhelper') {
-                if (iframe) iframe.src = 'https://srmhelper.pro';
-                if (label) label.innerText = 'SRM HELPER OFFICIAL';
-                if (directLink) {
-                    directLink.href = 'https://srmhelper.pro';
-                    const linkSpan = directLink.querySelector('span');
-                    if (linkSpan) linkSpan.innerText = 'Open Direct';
-                }
-                if (btnSrm) {
-                    btnSrm.style.background = 'rgba(255,170,0,0.18)';
-                    btnSrm.style.borderColor = 'var(--primary)';
-                    btnSrm.style.color = 'var(--primary)';
-                }
-                if (btnThe) {
-                    btnThe.style.background = 'rgba(255,255,255,0.05)';
-                    btnThe.style.borderColor = 'var(--glass-border)';
-                    btnThe.style.color = 'var(--text-sub)';
-                }
-            } else {
-                if (iframe) iframe.src = 'https://thehelpers.tech/semesters';
-                if (label) label.innerText = 'THE HELPERS | COMMUNITY RESOURCES';
-                if (directLink) {
-                    directLink.href = 'https://thehelpers.tech/semesters';
-                    const linkSpan = directLink.querySelector('span');
-                    if (linkSpan) linkSpan.innerText = 'Open Direct';
-                }
-                if (btnThe) {
-                    btnThe.style.background = 'rgba(56,189,248,0.18)';
-                    btnThe.style.borderColor = '#38bdf8';
-                    btnThe.style.color = '#38bdf8';
-                }
-                if (btnSrm) {
-                    btnSrm.style.background = 'rgba(255,255,255,0.05)';
-                    btnSrm.style.borderColor = 'var(--glass-border)';
-                    btnSrm.style.color = 'var(--text-sub)';
-                }
             }
             if (typeof triggerHaptic === 'function') triggerHaptic('light');
         }

@@ -1,5 +1,5 @@
 // Change this version number every time you want to force phones to update!
-const CACHE_NAME = 'srm-hub-v141-remove-banner';
+const CACHE_NAME = 'srm-hub-v142-study-helper-launcher';
 
 const ASSETS_TO_CACHE = [
     '/',
