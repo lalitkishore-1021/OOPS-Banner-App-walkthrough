@@ -4423,44 +4423,67 @@ def admin_send_bulk_email():
                 return
             for idx, addr in enumerate(valid_emails, 1):
                 yield {'type': 'sending', 'index': idx, 'total': total, 'email': addr, 'sent': sent_count, 'failed': failed_count}
-                try:
-                    resp = requests.post(
-                        webhook_url,
-                        json={
-                            'to': addr,
-                            'subject': subject,
-                            'htmlBody': html_body,
-                            'body': message,
-                            'name': 'SRM Student Hub',
-                            'replyTo': reply_to or 'srmstudenthub@gmail.com'
-                        },
-                        timeout=20
-                    )
-                    ok_resp = (200 <= resp.status_code < 300) and ('"error"' not in resp.text.lower()) and ('<!doctype html>' not in resp.text.lower())
+                resp = None
+                last_exc = None
+                for attempt in range(3):
+                    try:
+                        resp = requests.post(
+                            webhook_url,
+                            json={
+                                'to': addr,
+                                'subject': subject,
+                                'htmlBody': html_body,
+                                'body': message,
+                                'name': 'SRM Student Hub',
+                                'replyTo': reply_to or 'srmstudenthub@gmail.com'
+                            },
+                            timeout=25
+                        )
+                        is_html_err = '<!doctype html>' in resp.text.lower() or '<html' in resp.text[:200].lower()
+                        if resp.status_code in (401, 403):
+                            break
+                        if (resp.status_code == 429 or resp.status_code >= 500 or is_html_err) and attempt < 2:
+                            time.sleep(1.2 * (attempt + 1))
+                            continue
+                        break
+                    except Exception as exc:
+                        last_exc = exc
+                        if attempt < 2:
+                            time.sleep(1.2 * (attempt + 1))
+
+                if resp is None:
+                    failed_count += 1
+                    err_txt = str(last_exc)
+                    errors.append({'email': addr, 'error': err_txt})
+                    yield {'type': 'error_item', 'index': idx, 'total': total, 'email': addr, 'error': err_txt, 'sent': sent_count, 'failed': failed_count}
+                elif resp.status_code in (401, 403):
+                    yield {
+                        'type': 'fatal',
+                        'ok': False,
+                        'provider': 'apps_script',
+                        'error': f'Apps Script returned HTTP {resp.status_code} (Access Denied). In script.google.com: click Deploy -> Manage deployments -> Edit (pencil) -> change "Who has access" to "Anyone" -> click Deploy!',
+                        'sent_count': sent_count,
+                        'failed_count': total - sent_count
+                    }
+                    return
+                else:
+                    is_html_err = '<!doctype html>' in resp.text.lower() or '<html' in resp.text[:200].lower()
+                    ok_resp = (200 <= resp.status_code < 300) and ('"error"' not in resp.text.lower()) and not is_html_err
                     if ok_resp:
                         sent_count += 1
                         yield {'type': 'sent', 'index': idx, 'total': total, 'email': addr, 'sent': sent_count, 'failed': failed_count}
-                    elif resp.status_code in (401, 403):
-                        yield {
-                            'type': 'fatal',
-                            'ok': False,
-                            'provider': 'apps_script',
-                            'error': f'Apps Script returned HTTP {resp.status_code} (Access Denied). In script.google.com: click Deploy -> Manage deployments -> Edit (pencil) -> change "Who has access" from "Only myself" to "Anyone" -> click Deploy!',
-                            'sent_count': sent_count,
-                            'failed_count': total - sent_count
-                        }
-                        return
                     else:
                         failed_count += 1
-                        err_txt = resp.text[:250]
+                        if is_html_err:
+                            clean_txt = re.sub(r'<script[\s\S]*?</script>|<style[\s\S]*?</style>|<[^>]+>', ' ', resp.text)
+                            clean_txt = re.sub(r'\s+', ' ', clean_txt).strip()[:180]
+                            err_txt = f'HTTP {resp.status_code} (Google throttled or daily 100-email quota hit): {clean_txt}'
+                        else:
+                            err_txt = f'HTTP {resp.status_code}: {resp.text[:200]}'
                         errors.append({'email': addr, 'error': err_txt})
                         yield {'type': 'error_item', 'index': idx, 'total': total, 'email': addr, 'error': err_txt, 'sent': sent_count, 'failed': failed_count}
-                except Exception as exc:
-                    failed_count += 1
-                    errors.append({'email': addr, 'error': str(exc)})
-                    yield {'type': 'error_item', 'index': idx, 'total': total, 'email': addr, 'error': str(exc), 'sent': sent_count, 'failed': failed_count}
                 if idx < total:
-                    time.sleep(0.1)
+                    time.sleep(0.45)
 
             yield {
                 'type': 'done',
