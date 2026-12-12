@@ -21,7 +21,7 @@ import requests
 import uuid
 import urllib.parse
 from datetime import datetime, timedelta
-from flask import Flask, request, jsonify, send_from_directory, Response, send_file, redirect
+from flask import Flask, request, jsonify, send_from_directory, Response, send_file, redirect, stream_with_context
 from flask_compress import Compress
 
 from collections import defaultdict
@@ -4235,9 +4235,77 @@ def _build_promo_email_html(subject, message, is_html=False):
     )
 
 
+def _connect_gmail_smtp_ipv4(gmail_user, gmail_pass):
+    """Connect and authenticate to Gmail SMTP forcing IPv4 (465 SSL then 587 STARTTLS)."""
+    import smtplib
+    import socket
+    import ssl
+
+    class _IPv4SMTP_SSL(smtplib.SMTP_SSL):
+        def _get_socket(self, host, port, timeout):
+            addrs = socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM)
+            last_err = None
+            for family, socktype, proto, _, sockaddr in addrs:
+                sock = None
+                try:
+                    sock = socket.socket(family, socktype, proto)
+                    if timeout is not None and timeout is not socket._GLOBAL_DEFAULT_TIMEOUT:
+                        sock.settimeout(timeout)
+                    sock.connect(sockaddr)
+                    return self.context.wrap_socket(sock, server_hostname=self._host)
+                except Exception as exc:
+                    last_err = exc
+                    if sock is not None:
+                        try:
+                            sock.close()
+                        except Exception:
+                            pass
+            raise last_err or OSError("IPv4 SMTP_SSL connection failed")
+
+    class _IPv4SMTP(smtplib.SMTP):
+        def _get_socket(self, host, port, timeout):
+            addrs = socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM)
+            last_err = None
+            for family, socktype, proto, _, sockaddr in addrs:
+                sock = None
+                try:
+                    sock = socket.socket(family, socktype, proto)
+                    if timeout is not None and timeout is not socket._GLOBAL_DEFAULT_TIMEOUT:
+                        sock.settimeout(timeout)
+                    sock.connect(sockaddr)
+                    return sock
+                except Exception as exc:
+                    last_err = exc
+                    if sock is not None:
+                        try:
+                            sock.close()
+                        except Exception:
+                            pass
+            raise last_err or OSError("IPv4 SMTP connection failed")
+
+    ctx = ssl.create_default_context()
+    last_exc = None
+    try:
+        srv = _IPv4SMTP_SSL('smtp.gmail.com', 465, timeout=15, context=ctx)
+        srv.login(gmail_user, gmail_pass)
+        return srv
+    except Exception as exc465:
+        last_exc = exc465
+
+    try:
+        srv = _IPv4SMTP('smtp.gmail.com', 587, timeout=15)
+        srv.ehlo()
+        srv.starttls(context=ctx)
+        srv.ehlo()
+        srv.login(gmail_user, gmail_pass)
+        return srv
+    except Exception as exc587:
+        raise RuntimeError(f"Port 465 ({last_exc}) & Port 587 ({exc587}) both failed")
+
+
 @app.route('/api/admin/send_bulk_email', methods=['POST'])
 def admin_send_bulk_email():
-    """Send bulk promotional emails via Resend Batch API or Gmail SMTP."""
+    """Send bulk promotional emails via Gmail SMTP, Google Apps Script HTTPS, or Resend API."""
     body = request.get_json(silent=True) or {}
     secret_key = request.args.get('key') or body.get('key')
     valid_key = os.environ.get('ADMIN_SECRET_KEY', 'lalitadmin123')
@@ -4251,6 +4319,7 @@ def admin_send_bulk_email():
     message = (body.get('message') or '').strip()
     is_html = bool(body.get('is_html', False))
     dry_run = bool(body.get('dry_run', False))
+    use_stream = bool(body.get('stream', False))
 
     if not subject:
         return jsonify({'error': 'Subject is required.'}), 400
@@ -4279,28 +4348,95 @@ def admin_send_bulk_email():
             'invalid_samples': invalid_items[:10],
             'total_batches': total_batches if provider == 'resend' else len(valid_emails),
             'sample_emails': valid_emails[:5],
-            'note': 'Gmail free accounts cap at ~500 emails/24h. Send in batches of 400-500/day.' if provider == 'gmail' and len(valid_emails) > 500 else None
+            'note': 'Gmail free accounts cap at ~500 emails/24h.' if provider in ('gmail', 'apps_script') and len(valid_emails) > 500 else None
         })
 
     html_body = _build_promo_email_html(subject, message, is_html=is_html)
 
-    if provider == 'gmail':
-        import smtplib
-        from email.mime.multipart import MIMEMultipart
-        from email.mime.text import MIMEText
-
-        gmail_user = (body.get('gmail_user') or os.environ.get('GMAIL_USER') or 'srmstudenthub@gmail.com').strip()
-        gmail_pass = (body.get('api_key') or body.get('gmail_app_password') or os.environ.get('GMAIL_APP_PASSWORD') or '').strip().replace(' ', '')
-        if not gmail_pass:
-            return jsonify({'error': 'Missing Gmail App Password. Generate a 16-char App Password in Google Account -> Security -> App Passwords.'}), 400
-
+    def _run_send_events():
+        total = len(valid_emails)
         sent_count = 0
         failed_count = 0
         errors = []
-        try:
-            with smtplib.SMTP_SSL('smtp.gmail.com', 465, timeout=30) as server:
-                server.login(gmail_user, gmail_pass)
-                for idx, addr in enumerate(valid_emails):
+
+        if provider == 'apps_script':
+            webhook_url = (body.get('api_key') or os.environ.get('GMAIL_APPS_SCRIPT_URL') or '').strip()
+            if not webhook_url.startswith('https://script.google.com/'):
+                yield {'type': 'fatal', 'ok': False, 'error': 'Invalid or missing Google Apps Script Web App URL (must start with https://script.google.com/).'}
+                return
+            for idx, addr in enumerate(valid_emails, 1):
+                yield {'type': 'sending', 'index': idx, 'total': total, 'email': addr, 'sent': sent_count, 'failed': failed_count}
+                try:
+                    resp = requests.post(
+                        webhook_url,
+                        json={
+                            'to': addr,
+                            'subject': subject,
+                            'htmlBody': html_body,
+                            'body': message,
+                            'name': 'SRM Student Hub',
+                            'replyTo': reply_to or 'srmstudenthub@gmail.com'
+                        },
+                        timeout=20
+                    )
+                    ok_resp = (200 <= resp.status_code < 300) and ('"error"' not in resp.text.lower())
+                    if ok_resp:
+                        sent_count += 1
+                        yield {'type': 'sent', 'index': idx, 'total': total, 'email': addr, 'sent': sent_count, 'failed': failed_count}
+                    else:
+                        failed_count += 1
+                        err_txt = resp.text[:250]
+                        errors.append({'email': addr, 'error': err_txt})
+                        yield {'type': 'error_item', 'index': idx, 'total': total, 'email': addr, 'error': err_txt, 'sent': sent_count, 'failed': failed_count}
+                except Exception as exc:
+                    failed_count += 1
+                    errors.append({'email': addr, 'error': str(exc)})
+                    yield {'type': 'error_item', 'index': idx, 'total': total, 'email': addr, 'error': str(exc), 'sent': sent_count, 'failed': failed_count}
+                if idx < total:
+                    time.sleep(0.1)
+
+            yield {
+                'type': 'done',
+                'ok': failed_count == 0,
+                'provider': 'apps_script',
+                'from_email': 'SRM Student Hub <srmstudenthub@gmail.com>',
+                'total_valid': total,
+                'invalid_count': len(invalid_items),
+                'sent_count': sent_count,
+                'failed_count': failed_count,
+                'errors': errors[:15]
+            }
+            return
+
+        if provider == 'gmail':
+            from email.mime.multipart import MIMEMultipart
+            from email.mime.text import MIMEText
+
+            gmail_user = (body.get('gmail_user') or os.environ.get('GMAIL_USER') or 'srmstudenthub@gmail.com').strip()
+            gmail_pass = (body.get('api_key') or body.get('gmail_app_password') or os.environ.get('GMAIL_APP_PASSWORD') or '').strip().replace(' ', '')
+            if not gmail_pass:
+                yield {'type': 'fatal', 'ok': False, 'error': 'Missing Gmail App Password. Generate a 16-char App Password in Google Account -> Security -> App Passwords.'}
+                return
+
+            yield {'type': 'info', 'message': f'Connecting via IPv4 to smtp.gmail.com (465/587) as {gmail_user}...'}
+            try:
+                smtp_srv = _connect_gmail_smtp_ipv4(gmail_user, gmail_pass)
+            except Exception as conn_err:
+                err_s = str(conn_err)
+                hint = ' Render Free Tier blocks outbound SMTP ports (465/587). Switch provider to "Google Apps Script (HTTPS)" — it works on Render Free Tier and sends from srmstudenthub@gmail.com!' if ('101' in err_s or 'unreachable' in err_s.lower() or 'timed out' in err_s.lower()) else ''
+                yield {
+                    'type': 'fatal',
+                    'ok': False,
+                    'provider': 'gmail',
+                    'error': f'Gmail SMTP login/connection failed: {err_s}.{hint}',
+                    'sent_count': 0,
+                    'failed_count': total
+                }
+                return
+
+            try:
+                for idx, addr in enumerate(valid_emails, 1):
+                    yield {'type': 'sending', 'index': idx, 'total': total, 'email': addr, 'sent': sent_count, 'failed': failed_count}
                     msg = MIMEMultipart('alternative')
                     msg['Subject'] = subject
                     msg['From'] = f'SRM Student Hub <{gmail_user}>'
@@ -4311,123 +4447,127 @@ def admin_send_bulk_email():
                         msg.attach(MIMEText(message, 'plain', 'utf-8'))
                     msg.attach(MIMEText(html_body, 'html', 'utf-8'))
                     try:
-                        server.sendmail(gmail_user, [addr], msg.as_string())
+                        smtp_srv.sendmail(gmail_user, [addr], msg.as_string())
                         sent_count += 1
+                        yield {'type': 'sent', 'index': idx, 'total': total, 'email': addr, 'sent': sent_count, 'failed': failed_count}
                     except Exception as send_err:
                         failed_count += 1
-                        errors.append({'email': addr, 'error': str(send_err)})
-                        if 'daily' in str(send_err).lower() or 'limit' in str(send_err).lower():
+                        err_str = str(send_err)
+                        errors.append({'email': addr, 'error': err_str})
+                        yield {'type': 'error_item', 'index': idx, 'total': total, 'email': addr, 'error': err_str, 'sent': sent_count, 'failed': failed_count}
+                        if 'daily' in err_str.lower() or 'limit' in err_str.lower():
                             break
-                    if idx + 1 < len(valid_emails):
-                        time.sleep(0.25)
-        except Exception as auth_err:
-            return jsonify({
-                'ok': False,
-                'provider': 'gmail',
-                'error': f'Gmail SMTP login/connection failed: {auth_err}',
-                'sent_count': sent_count,
-                'failed_count': len(valid_emails) - sent_count
-            }), 400
+                    if idx < total:
+                        time.sleep(0.2)
+            finally:
+                try:
+                    smtp_srv.quit()
+                except Exception:
+                    pass
 
-        return jsonify({
+            yield {
+                'type': 'done',
+                'ok': failed_count == 0,
+                'provider': 'gmail',
+                'from_email': f'SRM Student Hub <{gmail_user}>',
+                'total_valid': total,
+                'invalid_count': len(invalid_items),
+                'sent_count': sent_count,
+                'failed_count': failed_count,
+                'errors': errors[:15]
+            }
+            return
+
+        # Resend API
+        resend_api_key = (body.get('api_key') or os.environ.get('RESEND_API_KEY') or '').strip()
+        if not resend_api_key:
+            yield {'type': 'fatal', 'ok': False, 'error': 'Missing Resend API key. Provide api_key or set RESEND_API_KEY env var.'}
+            return
+
+        headers = {'Authorization': f'Bearer {resend_api_key}', 'Content-Type': 'application/json'}
+        batch_results = []
+        for idx in range(0, total, batch_size):
+            chunk = valid_emails[idx:idx + batch_size]
+            batch_num = (idx // batch_size) + 1
+            yield {'type': 'sending', 'index': idx + 1, 'total': total, 'email': f'Batch #{batch_num} ({len(chunk)} emails: {chunk[0]}...)', 'sent': sent_count, 'failed': failed_count}
+            payload = []
+            for addr in chunk:
+                item = {'from': from_email, 'to': [addr], 'subject': subject, 'html': html_body}
+                if not is_html:
+                    item['text'] = message
+                if reply_to:
+                    item['reply_to'] = [reply_to]
+                payload.append(item)
+
+            resp = None
+            err_msg = ''
+            for attempt in range(2):
+                try:
+                    resp = requests.post('https://api.resend.com/emails/batch', headers=headers, json=payload, timeout=30)
+                    if resp.status_code == 429 and attempt == 0:
+                        time.sleep(1.2)
+                        continue
+                    break
+                except Exception as exc:
+                    resp = None
+                    err_msg = str(exc)
+
+            if resp is None:
+                failed_count += len(chunk)
+                batch_results.append({'batch': batch_num, 'count': len(chunk), 'status': 'error', 'error': err_msg})
+                yield {'type': 'error_item', 'index': idx + len(chunk), 'total': total, 'email': f'Batch #{batch_num}', 'error': err_msg, 'sent': sent_count, 'failed': failed_count}
+            elif 200 <= resp.status_code < 300:
+                sent_count += len(chunk)
+                try:
+                    resp_json = resp.json()
+                except Exception:
+                    resp_json = {}
+                batch_results.append({'batch': batch_num, 'count': len(chunk), 'status': 'sent', 'data': resp_json.get('data', resp_json)})
+                for offset, addr in enumerate(chunk, 1):
+                    yield {'type': 'sent', 'index': idx + offset, 'total': total, 'email': addr, 'sent': sent_count, 'failed': failed_count}
+            else:
+                failed_count += len(chunk)
+                try:
+                    err_body = resp.json()
+                except Exception:
+                    err_body = resp.text[:400]
+                batch_results.append({'batch': batch_num, 'count': len(chunk), 'status': f'http_{resp.status_code}', 'error': err_body})
+                yield {'type': 'error_item', 'index': idx + len(chunk), 'total': total, 'email': f'Batch #{batch_num}', 'error': json.dumps(err_body), 'sent': sent_count, 'failed': failed_count}
+
+            if idx + batch_size < total:
+                time.sleep(0.6)
+
+        yield {
+            'type': 'done',
             'ok': failed_count == 0,
-            'provider': 'gmail',
-            'from_email': f'SRM Student Hub <{gmail_user}>',
-            'total_valid': len(valid_emails),
+            'provider': 'resend',
+            'from_email': from_email,
+            'total_valid': total,
             'invalid_count': len(invalid_items),
+            'invalid_samples': invalid_items[:10],
             'sent_count': sent_count,
             'failed_count': failed_count,
-            'errors': errors[:15]
-        }), (200 if sent_count > 0 else 400)
+            'batches': batch_results
+        }
 
-    resend_api_key = (body.get('api_key') or os.environ.get('RESEND_API_KEY') or '').strip()
-    if not resend_api_key:
-        return jsonify({'error': 'Missing Resend API key. Provide api_key or set RESEND_API_KEY env var.'}), 400
+    if use_stream:
+        def _sse_gen():
+            for ev in _run_send_events():
+                yield f"data: {json.dumps(ev)}\n\n"
+        return Response(
+            stream_with_context(_sse_gen()),
+            mimetype='text/event-stream',
+            headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'}
+        )
 
-    headers = {
-        'Authorization': f'Bearer {resend_api_key}',
-        'Content-Type': 'application/json'
-    }
-
-    sent_count = 0
-    failed_count = 0
-    batch_results = []
-
-    for idx in range(0, len(valid_emails), batch_size):
-        chunk = valid_emails[idx:idx + batch_size]
-        batch_num = (idx // batch_size) + 1
-        payload = []
-        for addr in chunk:
-            item = {
-                'from': from_email,
-                'to': [addr],
-                'subject': subject,
-                'html': html_body,
-            }
-            if not is_html:
-                item['text'] = message
-            if reply_to:
-                item['reply_to'] = [reply_to]
-            payload.append(item)
-
-        resp = None
-        for attempt in range(2):
-            try:
-                resp = requests.post(
-                    'https://api.resend.com/emails/batch',
-                    headers=headers,
-                    json=payload,
-                    timeout=30
-                )
-                if resp.status_code == 429 and attempt == 0:
-                    time.sleep(1.2)
-                    continue
-                break
-            except Exception as exc:
-                resp = None
-                err_msg = str(exc)
-
-        if resp is None:
-            failed_count += len(chunk)
-            batch_results.append({'batch': batch_num, 'count': len(chunk), 'status': 'error', 'error': err_msg})
-        elif 200 <= resp.status_code < 300:
-            sent_count += len(chunk)
-            try:
-                resp_json = resp.json()
-            except Exception:
-                resp_json = {}
-            batch_results.append({
-                'batch': batch_num,
-                'count': len(chunk),
-                'status': 'sent',
-                'data': resp_json.get('data', resp_json)
-            })
-        else:
-            failed_count += len(chunk)
-            try:
-                err_body = resp.json()
-            except Exception:
-                err_body = resp.text[:400]
-            batch_results.append({
-                'batch': batch_num,
-                'count': len(chunk),
-                'status': f'http_{resp.status_code}',
-                'error': err_body
-            })
-
-        if idx + batch_size < len(valid_emails):
-            time.sleep(0.6)
-
-    return jsonify({
-        'ok': failed_count == 0,
-        'from_email': from_email,
-        'total_valid': len(valid_emails),
-        'invalid_count': len(invalid_items),
-        'invalid_samples': invalid_items[:10],
-        'sent_count': sent_count,
-        'failed_count': failed_count,
-        'batches': batch_results
-    }), (200 if sent_count > 0 else 400)
+    final_res = None
+    for ev in _run_send_events():
+        if ev.get('type') in ('done', 'fatal'):
+            final_res = ev
+    if not final_res:
+        return jsonify({'ok': False, 'error': 'Unknown error'}), 500
+    status_code = 200 if final_res.get('sent_count', 0) > 0 or final_res.get('ok') else 400
+    return jsonify(final_res), status_code
 
 
 def render_admin_login(error=None):
@@ -4890,10 +5030,20 @@ def render_admin_dashboard(stats_data, admin_key):
     </div>
     <div style="display:grid; gap:10px; margin-bottom:12px;">
       <select id="emailProvider" class="diag-input" onchange="onProviderChange()">
-        <option value="gmail">Gmail SMTP (srmstudenthub@gmail.com — max ~500/day)</option>
+        <option value="apps_script">Google Apps Script (HTTPS — works on Render Free Tier)</option>
+        <option value="gmail">Gmail SMTP (IPv4 465/587 — blocked on Render Free Tier)</option>
         <option value="resend">Resend API (requires verified custom domain)</option>
       </select>
-      <input type="password" id="emailApiKey" class="diag-input" placeholder="Paste 16-char Google App Password (or set GMAIL_APP_PASSWORD env var)">
+      <div id="appsScriptHelp" style="background:rgba(108,92,231,0.1); border:1px solid rgba(108,92,231,0.35); border-radius:8px; padding:10px; font-size:0.75rem; color:#cbd5e1; line-height:1.45;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:4px;">
+          <strong style="color:#a29bfe;">Works on Render Free Tier (sends from srmstudenthub@gmail.com over HTTPS):</strong>
+          <button type="button" class="btn" style="padding:4px 8px; font-size:0.72rem;" onclick="copyAppsScriptCode()">Copy Script Code</button>
+        </div>
+        1. Open <a href="https://script.google.com" target="_blank" style="color:#00cec9;">script.google.com</a> (signed in as srmstudenthub@gmail.com) &rarr; New Project.<br>
+        2. Click <strong>Copy Script Code</strong>, paste it in, and click <strong>Deploy &rarr; New deployment &rarr; Web app</strong> (Execute as: <em>Me</em>, Who has access: <em>Anyone</em>).<br>
+        3. Paste the <code>https://script.google.com/macros/s/.../exec</code> URL below.
+      </div>
+      <input type="password" id="emailApiKey" class="diag-input" placeholder="Paste Google Apps Script Web App URL (https://script.google.com/macros/s/.../exec)">
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
         <input type="text" id="emailFrom" class="diag-input" placeholder="From (e.g. SRM Student Hub <hello@yourdomain.com>)">
         <input type="text" id="emailReplyTo" class="diag-input" placeholder="Reply-To (optional, e.g. srmstudenthub@gmail.com)">
@@ -4920,7 +5070,16 @@ def render_admin_dashboard(stats_data, admin_key):
         <button class="btn btn-accent" id="sendBulkBtn" onclick="sendBulkEmails(false)">Send Bulk Email</button>
       </div>
     </div>
-    <pre id="emailOutput" class="diag-out">Paste student emails, enter your message, and click "Validate / Dry Run" or "Send Bulk Email". Note: Resend requires a verified domain to send to external student addresses.</pre>
+    <div id="emailLiveBox" style="display:none; margin-bottom:10px; background:#0b0e17; border:1px solid var(--border-strong); border-radius:10px; padding:10px 12px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.78rem; margin-bottom:6px;">
+        <span id="emailCurrentTarget" style="color:#00cec9; font-weight:700; font-family:monospace;">Starting...</span>
+        <span id="emailLiveCounts" style="color:#cbd5e1; font-weight:600;">0 sent &bull; 0 failed</span>
+      </div>
+      <div style="width:100%; height:7px; background:rgba(255,255,255,0.08); border-radius:999px; overflow:hidden;">
+        <div id="emailProgressBar" style="width:0%; height:100%; background:linear-gradient(90deg,#6c5ce7,#00cec9); transition:width 0.12s linear;"></div>
+      </div>
+    </div>
+    <pre id="emailOutput" class="diag-out">Paste student emails, enter your message, and click "Validate / Dry Run" or "Send Bulk Email".</pre>
   </div>
 </div>
 
@@ -5169,12 +5328,16 @@ def render_admin_dashboard(stats_data, admin_key):
   function closeDbModal() {{ document.getElementById('dbModal').classList.remove('open'); }}
 
   function openEmailModal() {{
-    const fromInput = document.getElementById('emailFrom');
-    if (!fromInput.value) fromInput.value = {safe_from_email};
     document.getElementById('emailModal').classList.add('open');
+    onProviderChange();
     updateEmailCount();
   }}
   function closeEmailModal() {{ document.getElementById('emailModal').classList.remove('open'); }}
+
+  function copyAppsScriptCode() {{
+    const code = 'function doPost(e) {{\\n  var d = JSON.parse(e.postData.contents);\\n  MailApp.sendEmail({{\\n    to: d.to,\\n    subject: d.subject,\\n    htmlBody: d.htmlBody || d.body,\\n    name: d.name || "SRM Student Hub",\\n    replyTo: d.replyTo || "srmstudenthub@gmail.com"\\n  }});\\n  return ContentService.createTextOutput(JSON.stringify({{ok:true}})).setMimeType(ContentService.MimeType.JSON);\\n}}';
+    navigator.clipboard.writeText(code).then(() => alert('Apps Script code copied! Paste it at script.google.com and Deploy as Web App (Anyone).'));
+  }}
 
   function updateEmailCount() {{
     const raw = document.getElementById('emailListInput').value || '';
@@ -5188,12 +5351,20 @@ def render_admin_dashboard(stats_data, admin_key):
     const p = document.getElementById('emailProvider').value;
     const keyInput = document.getElementById('emailApiKey');
     const fromInput = document.getElementById('emailFrom');
-    if (p === 'gmail') {{
+    const helpBox = document.getElementById('appsScriptHelp');
+    helpBox.style.display = (p === 'apps_script') ? 'block' : 'none';
+    if (p === 'apps_script') {{
+      keyInput.type = 'text';
+      keyInput.placeholder = 'Paste Google Apps Script Web App URL (https://script.google.com/macros/s/.../exec)';
+      fromInput.value = 'SRM Student Hub <srmstudenthub@gmail.com>';
+    }} else if (p === 'gmail') {{
+      keyInput.type = 'password';
       keyInput.placeholder = 'Paste 16-char Google App Password (or set GMAIL_APP_PASSWORD env var)';
       if (!fromInput.value || fromInput.value.includes('onboarding@resend.dev')) {{
         fromInput.value = 'SRM Student Hub <srmstudenthub@gmail.com>';
       }}
     }} else {{
+      keyInput.type = 'password';
       keyInput.placeholder = {json.dumps(resend_placeholder)};
     }}
   }}
@@ -5201,6 +5372,11 @@ def render_admin_dashboard(stats_data, admin_key):
   async function sendBulkEmails(dryRun) {{
     const out = document.getElementById('emailOutput');
     const btn = document.getElementById('sendBulkBtn');
+    const liveBox = document.getElementById('emailLiveBox');
+    const curTarget = document.getElementById('emailCurrentTarget');
+    const liveCounts = document.getElementById('emailLiveCounts');
+    const progBar = document.getElementById('emailProgressBar');
+
     const payload = {{
       key: ADMIN_KEY,
       provider: document.getElementById('emailProvider').value,
@@ -5211,20 +5387,97 @@ def render_admin_dashboard(stats_data, admin_key):
       emails: document.getElementById('emailListInput').value,
       message: document.getElementById('emailBodyInput').value,
       is_html: document.getElementById('emailIsHtml').checked,
-      dry_run: !!dryRun
+      dry_run: !!dryRun,
+      stream: !dryRun
     }};
-    out.textContent = dryRun ? 'Validating recipient list...' : 'Sending bulk email batches via Resend... Please wait.';
+
     btn.disabled = true;
+    if (dryRun) {{
+      liveBox.style.display = 'none';
+      out.textContent = 'Validating recipient list...';
+      try {{
+        const resp = await fetch('/api/admin/send_bulk_email', {{
+          method: 'POST',
+          headers: {{ 'Content-Type': 'application/json' }},
+          body: JSON.stringify(payload)
+        }});
+        const data = await resp.json();
+        out.textContent = JSON.stringify(data, null, 2);
+      }} catch (e) {{
+        out.textContent = 'Request failed: ' + e;
+      }} finally {{
+        btn.disabled = false;
+      }}
+      return;
+    }}
+
+    liveBox.style.display = 'block';
+    progBar.style.width = '0%';
+    curTarget.textContent = 'Connecting...';
+    liveCounts.textContent = '0 sent \u2022 0 failed';
+    out.textContent = '';
+
     try {{
       const resp = await fetch('/api/admin/send_bulk_email', {{
         method: 'POST',
         headers: {{ 'Content-Type': 'application/json' }},
         body: JSON.stringify(payload)
       }});
-      const data = await resp.json();
-      out.textContent = JSON.stringify(data, null, 2);
+      const ctype = resp.headers.get('content-type') || '';
+      if (!ctype.includes('text/event-stream')) {{
+        const errData = await resp.json();
+        out.textContent = JSON.stringify(errData, null, 2);
+        curTarget.textContent = 'Error';
+        return;
+      }}
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = '';
+      while (true) {{
+        const {{ value, done }} = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, {{ stream: true }});
+        const lines = buf.split('\\n');
+        buf = lines.pop() || '';
+        for (const line of lines) {{
+          if (!line.startsWith('data: ')) continue;
+          let ev = null;
+          try {{ ev = JSON.parse(line.slice(6)); }} catch(_) {{ continue; }}
+          if (ev.type === 'info') {{
+            curTarget.textContent = ev.message;
+            out.textContent += ev.message + '\\n';
+          }} else if (ev.type === 'sending') {{
+            const pct = Math.round(((ev.index - 1) / Math.max(1, ev.total)) * 100);
+            progBar.style.width = pct + '%';
+            curTarget.textContent = 'Sending [' + ev.index + '/' + ev.total + ']: ' + ev.email;
+            liveCounts.textContent = ev.sent + ' sent \u2022 ' + ev.failed + ' failed';
+          }} else if (ev.type === 'sent') {{
+            const pct = Math.round((ev.index / Math.max(1, ev.total)) * 100);
+            progBar.style.width = pct + '%';
+            liveCounts.textContent = ev.sent + ' sent \u2022 ' + ev.failed + ' failed';
+            out.textContent += '\u2705 [' + ev.index + '/' + ev.total + '] Sent -> ' + ev.email + '\\n';
+            out.scrollTop = out.scrollHeight;
+          }} else if (ev.type === 'error_item') {{
+            const pct = Math.round((ev.index / Math.max(1, ev.total)) * 100);
+            progBar.style.width = pct + '%';
+            liveCounts.textContent = ev.sent + ' sent \u2022 ' + ev.failed + ' failed';
+            out.textContent += '\u274c [' + ev.index + '/' + ev.total + '] Failed -> ' + ev.email + ' (' + ev.error + ')\\n';
+            out.scrollTop = out.scrollHeight;
+          }} else if (ev.type === 'fatal') {{
+            curTarget.textContent = 'Failed';
+            out.textContent += '\\nERROR: ' + ev.error + '\\n';
+          }} else if (ev.type === 'done') {{
+            progBar.style.width = '100%';
+            curTarget.textContent = 'Completed! ' + ev.sent_count + ' sent, ' + ev.failed_count + ' failed';
+            liveCounts.textContent = ev.sent_count + ' sent \u2022 ' + ev.failed_count + ' failed';
+            out.textContent += '\\n--- DONE: ' + ev.sent_count + '/' + ev.total_valid + ' sent ---';
+            out.scrollTop = out.scrollHeight;
+          }}
+        }}
+      }}
     }} catch (e) {{
-      out.textContent = 'Request failed: ' + e;
+      curTarget.textContent = 'Connection error';
+      out.textContent += '\\nRequest failed: ' + e;
     }} finally {{
       btn.disabled = false;
     }}
