@@ -4206,11 +4206,14 @@ def _parse_bulk_emails(raw_emails):
     return valid, invalid
 
 
-def _build_promo_email_html(subject, message, is_html=False):
-    """Wrap plain text promotional message in a polished, spam-safe responsive HTML card."""
+def _build_promo_email_html(subject, message, is_html=False, banner_url=None):
+    """Wrap plain text promotional message in an Obsidian + Gold card with animated SRM logo banner."""
     if is_html:
         return message
     import html as _html
+
+    base_url = os.environ.get('SITE_BASE_URL', 'https://srm-student-hub.in').rstrip('/')
+    resolved_banner = banner_url or f'{base_url}/images/email-banner.gif'
 
     lines = message.replace('\r\n', '\n').split('\n')
     rendered_parts = []
@@ -4220,36 +4223,37 @@ def _build_promo_email_html(subject, message, is_html=False):
             rendered_parts.append('<div style="height:10px;"></div>')
             continue
 
-        # Standalone URL line -> prominent gradient CTA button
+        # Standalone URL line -> glowing Amber Gold CTA button
         if re.match(r'^https?://[^\s]+$', stripped):
             safe_url = _html.escape(stripped)
             rendered_parts.append(
-                '<div style="margin:18px 0 14px;text-align:center;">'
-                f'<a href="{safe_url}" style="display:inline-block;padding:13px 28px;'
-                'background:linear-gradient(135deg,#6366f1,#0ea5e9);color:#ffffff;'
-                'font-weight:700;font-size:15px;border-radius:10px;text-decoration:none;'
-                'box-shadow:0 4px 14px rgba(99,102,241,0.35);">Explore SRM HUB &rarr;</a>'
-                f'<div style="margin-top:6px;font-size:12px;color:#64748b;">{safe_url}</div>'
+                '<div style="margin:20px 0 16px;text-align:center;">'
+                f'<a href="{safe_url}" style="display:inline-block;padding:14px 32px;'
+                'background:linear-gradient(135deg,#ffaa00,#ffdd00);color:#09090b;'
+                'font-weight:800;font-size:15px;letter-spacing:0.2px;border-radius:10px;'
+                'text-decoration:none;box-shadow:0 6px 20px rgba(255,170,0,0.35);">'
+                'Explore SRM HUB &rarr;</a>'
+                f'<div style="margin-top:8px;font-size:12px;color:#94a3b8;">{safe_url}</div>'
                 '</div>'
             )
             continue
 
-        # Bullet point -> styled feature card row
+        # Bullet point -> Obsidian + Gold feature card row
         if stripped.startswith(('• ', '- ', '* ')):
             item_txt = _html.escape(stripped[2:].strip())
             for sep in (' — ', ' - ', ': '):
                 if sep in item_txt:
                     head, tail = item_txt.split(sep, 1)
-                    item_txt = f'<strong style="color:#0f172a;">{head}</strong>{sep}{tail}'
+                    item_txt = f'<strong style="color:#ffdd44;">{head}</strong><span style="color:#cbd5e1;">{sep}{tail}</span>'
                     break
             item_txt = re.sub(
                 r'(https?://[^\s<]+)',
-                r'<a href="\1" style="color:#4f46e5;text-decoration:underline;">\1</a>',
+                r'<a href="\1" style="color:#ffbb33;text-decoration:underline;">\1</a>',
                 item_txt
             )
             rendered_parts.append(
-                '<div style="background:#f8fafc;border:1px solid #e2e8f0;border-left:4px solid #6366f1;'
-                'border-radius:8px;padding:10px 14px;margin:7px 0;font-size:14px;line-height:1.5;color:#334155;">'
+                '<div style="background:#171a24;border:1px solid #262b38;border-left:4px solid #ffaa00;'
+                'border-radius:10px;padding:11px 14px;margin:8px 0;font-size:14px;line-height:1.5;color:#e2e8f0;">'
                 f'{item_txt}</div>'
             )
             continue
@@ -4257,28 +4261,28 @@ def _build_promo_email_html(subject, message, is_html=False):
         escaped = _html.escape(stripped)
         escaped = re.sub(
             r'(https?://[^\s<]+)',
-            r'<a href="\1" style="color:#4f46e5;text-decoration:underline;font-weight:600;">\1</a>',
+            r'<a href="\1" style="color:#ffbb33;text-decoration:underline;font-weight:600;">\1</a>',
             escaped
         )
-        rendered_parts.append(f'<p style="margin:0 0 8px;font-size:15px;line-height:1.65;color:#334155;">{escaped}</p>')
+        rendered_parts.append(f'<p style="margin:0 0 8px;font-size:15px;line-height:1.65;color:#e2e8f0;">{escaped}</p>')
 
     body_html = ''.join(rendered_parts)
     safe_subj = _html.escape(subject)
+    safe_banner = _html.escape(resolved_banner)
     return (
-        '<!DOCTYPE html><html><body style="margin:0;padding:24px 12px;background:#eef2f7;'
-        'font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;color:#1e293b;">'
-        '<div style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:16px;'
-        'overflow:hidden;border:1px solid #e2e8f0;box-shadow:0 8px 28px rgba(15,23,42,0.08);">'
-        '<div style="background:linear-gradient(135deg,#0f172a 0%,#312e81 55%,#0d9488 100%);padding:26px 24px;color:#ffffff;">'
-        '<div style="display:inline-block;background:rgba(255,255,255,0.14);border:1px solid rgba(255,255,255,0.25);'
-        'border-radius:999px;padding:4px 12px;font-size:11px;font-weight:700;letter-spacing:1.1px;text-transform:uppercase;">'
-        'SRM Student Hub</div>'
-        f'<h2 style="margin:12px 0 0;font-size:22px;line-height:1.3;font-weight:800;letter-spacing:-0.3px;">{safe_subj}</h2>'
+        '<!DOCTYPE html><html><body style="margin:0;padding:24px 12px;background:#07080c;'
+        'font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;color:#e2e8f0;">'
+        '<div style="max-width:600px;margin:0 auto;background:#111319;border-radius:16px;'
+        'overflow:hidden;border:1px solid #262a36;box-shadow:0 14px 38px rgba(0,0,0,0.55);">'
+        f'<img src="{safe_banner}" alt="SRM Student Hub" '
+        'style="display:block;width:100%;max-width:600px;height:auto;border:0;outline:none;">'
+        '<div style="padding:18px 24px 14px;border-bottom:1px solid #222634;background:#141720;">'
+        f'<h2 style="margin:0;font-size:21px;line-height:1.3;font-weight:800;color:#ffffff;">{safe_subj}</h2>'
         '</div>'
-        f'<div style="padding:24px;">{body_html}</div>'
-        '<div style="padding:14px 24px;background:#f8fafc;border-top:1px solid #e2e8f0;'
+        f'<div style="padding:22px 24px;">{body_html}</div>'
+        '<div style="padding:14px 24px;background:#0c0e13;border-top:1px solid #222634;'
         'font-size:12px;color:#64748b;text-align:center;">'
-        'Sent by Team SRM HUB &bull; Reply to this email anytime to opt out of future updates.'
+        'Sent by <span style="color:#ffbb33;font-weight:600;">Team SRM HUB</span> &bull; Reply anytime to opt out of future updates.'
         '</div></div></body></html>'
     )
 
