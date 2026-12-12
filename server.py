@@ -4212,8 +4212,8 @@ def _build_promo_email_html(subject, message, is_html=False, banner_url=None):
         return message
     import html as _html
 
-    base_url = os.environ.get('SITE_BASE_URL', 'https://srm-student-hub.in').rstrip('/')
-    resolved_banner = banner_url or f'{base_url}/images/email-banner.gif'
+    default_banner = 'https://raw.githubusercontent.com/lalitkishore-1021/srm-student-hub/main/images/email-banner.gif'
+    resolved_banner = banner_url or os.environ.get('EMAIL_BANNER_URL', default_banner).strip()
 
     lines = message.replace('\r\n', '\n').split('\n')
     rendered_parts = []
@@ -4221,21 +4221,6 @@ def _build_promo_email_html(subject, message, is_html=False, banner_url=None):
         stripped = raw_line.strip()
         if not stripped:
             rendered_parts.append('<div style="height:10px;"></div>')
-            continue
-
-        # Standalone URL line -> glowing Amber Gold CTA button
-        if re.match(r'^https?://[^\s]+$', stripped):
-            safe_url = _html.escape(stripped)
-            rendered_parts.append(
-                '<div style="margin:20px 0 16px;text-align:center;">'
-                f'<a href="{safe_url}" style="display:inline-block;padding:14px 32px;'
-                'background:linear-gradient(135deg,#ffaa00,#ffdd00);color:#09090b;'
-                'font-weight:800;font-size:15px;letter-spacing:0.2px;border-radius:10px;'
-                'text-decoration:none;box-shadow:0 6px 20px rgba(255,170,0,0.35);">'
-                'Explore SRM HUB &rarr;</a>'
-                f'<div style="margin-top:8px;font-size:12px;color:#94a3b8;">{safe_url}</div>'
-                '</div>'
-            )
             continue
 
         # Bullet point -> Obsidian + Gold feature card row
@@ -4252,11 +4237,31 @@ def _build_promo_email_html(subject, message, is_html=False, banner_url=None):
                 item_txt
             )
             rendered_parts.append(
-                '<div style="background:#171a24;border:1px solid #262b38;border-left:4px solid #ffaa00;'
+                '<div style="background-color:#171a24;background:#171a24;border:1px solid #262b38;border-left:4px solid #ffaa00;'
                 'border-radius:10px;padding:11px 14px;margin:8px 0;font-size:14px;line-height:1.5;color:#e2e8f0;">'
                 f'{item_txt}</div>'
             )
             continue
+
+        # Standalone URL or short CTA line like "🌐 Explore now: https://..." -> Gold CTA button
+        url_m = re.search(r'(https?://[^\s<]+)', stripped)
+        if url_m:
+            raw_url = url_m.group(1)
+            prefix_txt = stripped.replace(raw_url, '').strip().rstrip(':').strip()
+            if len(prefix_txt) <= 45:
+                safe_url = _html.escape(raw_url)
+                btn_label = _html.escape(prefix_txt) if prefix_txt else 'Explore SRM HUB'
+                rendered_parts.append(
+                    '<div style="margin:20px 0 16px;text-align:center;">'
+                    f'<a href="{safe_url}" target="_blank" style="display:inline-block;padding:14px 30px;'
+                    'background-color:#ffaa00;background:linear-gradient(135deg,#ffaa00,#ffdd00);'
+                    'border:1px solid #ffdd00;color:#09090b;font-weight:800;font-size:15px;'
+                    'letter-spacing:0.2px;border-radius:10px;text-decoration:none;">'
+                    f'{btn_label} &rarr;</a>'
+                    f'<div style="margin-top:8px;font-size:12px;color:#94a3b8;">{safe_url}</div>'
+                    '</div>'
+                )
+                continue
 
         escaped = _html.escape(stripped)
         escaped = re.sub(
@@ -4270,17 +4275,17 @@ def _build_promo_email_html(subject, message, is_html=False, banner_url=None):
     safe_subj = _html.escape(subject)
     safe_banner = _html.escape(resolved_banner)
     return (
-        '<!DOCTYPE html><html><body style="margin:0;padding:24px 12px;background:#07080c;'
+        '<!DOCTYPE html><html><body style="margin:0;padding:24px 12px;background-color:#07080c;background:#07080c;'
         'font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;color:#e2e8f0;">'
-        '<div style="max-width:600px;margin:0 auto;background:#111319;border-radius:16px;'
-        'overflow:hidden;border:1px solid #262a36;box-shadow:0 14px 38px rgba(0,0,0,0.55);">'
-        f'<img src="{safe_banner}" alt="SRM Student Hub" '
+        '<div style="max-width:600px;margin:0 auto;background-color:#111319;background:#111319;border-radius:16px;'
+        'overflow:hidden;border:1px solid #262a36;">'
+        f'<img src="{safe_banner}" alt="SRM Student Hub" width="600" '
         'style="display:block;width:100%;max-width:600px;height:auto;border:0;outline:none;">'
-        '<div style="padding:18px 24px 14px;border-bottom:1px solid #222634;background:#141720;">'
+        '<div style="padding:18px 24px 14px;border-bottom:1px solid #222634;background-color:#141720;background:#141720;">'
         f'<h2 style="margin:0;font-size:21px;line-height:1.3;font-weight:800;color:#ffffff;">{safe_subj}</h2>'
         '</div>'
         f'<div style="padding:22px 24px;">{body_html}</div>'
-        '<div style="padding:14px 24px;background:#0c0e13;border-top:1px solid #222634;'
+        '<div style="padding:14px 24px;background-color:#0c0e13;background:#0c0e13;border-top:1px solid #222634;'
         'font-size:12px;color:#64748b;text-align:center;">'
         'Sent by <span style="color:#ffbb33;font-weight:600;">Team SRM HUB</span> &bull; Reply anytime to opt out of future updates.'
         '</div></div></body></html>'
