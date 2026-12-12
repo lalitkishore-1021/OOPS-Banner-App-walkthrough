@@ -4379,13 +4379,29 @@ def admin_send_bulk_email():
                         },
                         timeout=20
                     )
-                    ok_resp = (200 <= resp.status_code < 300) and ('"error"' not in resp.text.lower())
+                    ct = (resp.headers.get('content-type') or '').lower()
+                    body_txt = (resp.text or '').strip()
+                    if 'ppconfig' in body_txt.lower() or 'accounts.google.com' in body_txt.lower() or body_txt.startswith('<!DOCTYPE') or body_txt.startswith('<html'):
+                        yield {
+                            'type': 'fatal',
+                            'ok': False,
+                            'provider': 'apps_script',
+                            'error': 'Google Apps Script returned a Login/HTML page instead of JSON! Fix: In script.google.com click Deploy -> Manage deployments -> Edit (pencil) -> set "Who has access" to "Anyone" (NOT "Only myself"), authorize if asked, and Deploy.',
+                            'sent_count': sent_count,
+                            'failed_count': total - sent_count
+                        }
+                        return
+                    try:
+                        j = resp.json()
+                        ok_resp = (200 <= resp.status_code < 300) and bool(j.get('ok'))
+                    except Exception:
+                        ok_resp = (200 <= resp.status_code < 300) and ('"ok":true' in body_txt.replace(' ', '').lower())
                     if ok_resp:
                         sent_count += 1
                         yield {'type': 'sent', 'index': idx, 'total': total, 'email': addr, 'sent': sent_count, 'failed': failed_count}
                     else:
                         failed_count += 1
-                        err_txt = resp.text[:250]
+                        err_txt = body_txt[:250]
                         errors.append({'email': addr, 'error': err_txt})
                         yield {'type': 'error_item', 'index': idx, 'total': total, 'email': addr, 'error': err_txt, 'sent': sent_count, 'failed': failed_count}
                 except Exception as exc:
