@@ -543,6 +543,7 @@ class SRMPortalSession:
 def _parse_portal_profile(html_content: Optional[str], netid: str) -> Dict[str, Any]:
     profile = {
         "name": "",
+        "net_id": netid.lower(),
         "reg_no": netid.upper(),
         "regNo": netid.upper(),
         "program": "",
@@ -721,13 +722,13 @@ def _parse_portal_attendance(html_content: Optional[str], courses_list: List[Dic
         cells = [c.get_text(" ", strip=True) for c in row.find_all(["td", "th"])]
         if len(cells) < 6:
             continue
-        code = cells[0].strip()
-        if not re.match(r"^[A-Z0-9]{6,12}$", code):
+        code = cells[0].strip().upper()
+        if not re.match(r"^[A-Z0-9-]{5,15}$", code):
             continue
         try:
-            conducted = int(cells[2])
-            present = int(cells[3])
-            absent = int(cells[4])
+            conducted = int(float(cells[2]))
+            present = int(float(cells[3]))
+            absent = int(float(cells[4]))
             percent = float(cells[5])
         except ValueError:
             continue
@@ -768,8 +769,8 @@ def _prefetch_portal_mark_subjects(portal: SRMPortalSession, marks_html: Optiona
         cols = row.find_all("td")
         if len(cols) < 3:
             continue
-        code = cols[0].get_text(strip=True)
-        if not re.match(r"^[A-Z0-9]{6,12}$", code):
+        code = cols[0].get_text(strip=True).upper()
+        if not re.match(r"^[A-Z0-9-]{5,15}$", code):
             continue
         title = cols[1].get_text(" ", strip=True)
         score_str = cols[2].get_text(strip=True)

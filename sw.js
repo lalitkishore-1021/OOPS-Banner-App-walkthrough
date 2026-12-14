@@ -1,5 +1,5 @@
 // Change this version number every time you want to force phones to update!
-const CACHE_NAME = 'srm-hub-v142-study-helper-launcher';
+const CACHE_NAME = 'srm-hub-v143-regulation-2026-predictor-leaderboard';
 
 const ASSETS_TO_CACHE = [
     '/',

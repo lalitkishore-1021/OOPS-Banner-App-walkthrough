@@ -12610,7 +12610,7 @@
                         </div>
                         <div style="flex: 1; min-width: 0;">
                             <div class="helper-section-title"><span>HelperGPA+</span><span>&#8599;</span></div>
-                            <div class="helper-section-sub">Online GPA, CGPA &amp; 2021 Regulation grade predictor tools</div>
+                            <div class="helper-section-sub">Online GPA, CGPA &amp; 2021 / 2026+ Regulation grade predictor tools</div>
                         </div>
                     </a>
                 </div>
@@ -13663,6 +13663,74 @@
             return false;
         }
 
+        const REGULATION_CONFIG = {
+            '2021': {
+                key: '2021',
+                label: '2021 regulation - 60 internal, exam out of 75',
+                shortLabel: '2021 regulation',
+                internalMax: 60,
+                externalWeight: 40,
+                examMax: 75,
+                passExamMin: 38
+            },
+            '2026': {
+                key: '2026',
+                label: '2026+ regulation - 50 internal + 50 external (exam out of 100)',
+                shortLabel: '2026+ regulation',
+                internalMax: 50,
+                externalWeight: 50,
+                examMax: 100,
+                passExamMin: 50
+            }
+        };
+
+        function predictGradeFromPercent(pct) {
+            const p = parseFloat(pct) || 0;
+            if (p >= 91) return { grade: 'O', points: 10.0 };
+            if (p >= 81) return { grade: 'A+', points: 9.0 };
+            if (p >= 71) return { grade: 'A', points: 8.0 };
+            if (p >= 61) return { grade: 'B+', points: 7.0 };
+            if (p >= 56) return { grade: 'B', points: 6.0 };
+            if (p >= 50) return { grade: 'C', points: 5.0 };
+            return { grade: 'F', points: 0.0 };
+        }
+
+        function detectUserRegulation() {
+            try {
+                if (window.currentLoginMode === 'portal2026' || localStorage.getItem('loginMode') === 'portal2026') {
+                    return '2026';
+                }
+                const prof = JSON.parse(localStorage.getItem('squadProfile') || '{}');
+                const regStr = String(prof.regNo || prof.reg_no || '').trim().toUpperCase();
+                if (/^RA(2[6-9]|[3-9]\d)/.test(regStr)) return '2026';
+                if (/^RA(1\d|2[0-5])/.test(regStr)) return '2021';
+
+                const checkCourseCodes = (arr) => {
+                    if (!Array.isArray(arr)) return { r26: 0, r21: 0 };
+                    let r26 = 0, r21 = 0;
+                    arr.forEach(item => {
+                        if (!item) return;
+                        const code = String(item.courseCode || item.course_code || item.code || '').trim().toUpperCase();
+                        if (/^(2[6-9]|[3-9]\d)[A-Z]{2,}/.test(code)) r26++;
+                        else if (/^(1[89]|2[0-5])[A-Z]{2,}/.test(code)) r21++;
+                    });
+                    return { r26, r21 };
+                };
+
+                const c1 = checkCourseCodes(JSON.parse(localStorage.getItem('squadCourses') || '[]'));
+                const c2 = checkCourseCodes(JSON.parse(localStorage.getItem('squadMarks') || '[]'));
+                const c3 = checkCourseCodes(JSON.parse(localStorage.getItem('squadAttendance') || '[]'));
+                const total26 = c1.r26 + c2.r26 + c3.r26;
+                const total21 = c1.r21 + c2.r21 + c3.r21;
+                if (total26 > 0 && total26 >= total21) return '2026';
+            } catch (e) {}
+            return '2021';
+        }
+
+        function getRegulationCfg(regKey) {
+            return REGULATION_CONFIG[regKey] || REGULATION_CONFIG['2021'];
+        }
+
         // ================= INITIALIZATION =================
         updateHomeState();
         loadSavedData();
@@ -14149,6 +14217,11 @@
                 try { renderAttendance(savedAtt); } catch (e) { console.error("Attendance render failed:", e); }
                 try { renderMarks(savedMarks); } catch (e) { console.error("Marks render failed:", e); }
                 try { renderTimetable(savedTT); } catch (e) { console.error("Timetable render failed:", e); }
+                try {
+                    if (typeof syncLeaderboardSnapshot === 'function') {
+                        setTimeout(() => { syncLeaderboardSnapshot(false); }, 600);
+                    }
+                } catch(e) {}
 
                 setTimeout(checkAndAutoRecoverTimetable, 2000);
             } catch (e) {
@@ -14682,6 +14755,7 @@
                 
                 if (typeof playUiSound === 'function') playUiSound('chime');
                 if (typeof triggerHaptic === 'function') triggerHaptic('success');
+                try { if (typeof syncLeaderboardSnapshot === 'function') syncLeaderboardSnapshot(true); } catch(e) {}
                 
                 setTimeout(() => {
                     closePortalSyncModal();
@@ -15059,6 +15133,7 @@
 
                 try { autoEnableNotificationsByDefault(); } catch(e) {}
                 try { syncStudentScheduleToServiceWorker(ttDict, attList, profile); } catch(e) {}
+                try { if (typeof syncLeaderboardSnapshot === 'function') syncLeaderboardSnapshot(true); } catch(e) {}
 
                 setOrbProgress('login', 100, 'success');
                 const pctFinalEl = document.getElementById('login-progress-pct-text');
@@ -15321,6 +15396,7 @@
                     try { checkAndShowNotificationBanner(); } catch(e) {}
                     try { initBackgroundPushService(); } catch(e) {}
                     try { syncStudentScheduleToServiceWorker(syncedTT, syncedAttList, syncedProf); } catch(e) {}
+                    try { if (typeof syncLeaderboardSnapshot === 'function') syncLeaderboardSnapshot(true); } catch(e) {}
                     hideSyncToast(true);
                 } else {
                     if (!authFailed) {
@@ -15999,9 +16075,7 @@
             perfString = Object.values(item).filter(v => typeof v === 'string').join(' | ');
         }
 
-        let courseMax = 0; 
-        let courseObtained = 0; 
-        let tests = [];
+        let rawTests = [];
         
         // 1. Direct check: If item already has a structured tests array from scraper
         if (Array.isArray(item.tests) && item.tests.length > 0) {
@@ -16010,16 +16084,13 @@
                 const max = parseFloat(t.max !== undefined ? t.max : (t.total || 0));
                 const obtained = parseFloat(t.obtained !== undefined ? t.obtained : (t.got !== undefined ? t.got : (t.scored !== undefined ? t.scored : 0)));
                 if (max > 0) {
-                    courseMax += max;
-                    courseObtained += obtained;
-                    tests.push({ testName, max, obtained, percent: (obtained / max) * 100 });
-                    totalTests++;
+                    rawTests.push({ testName, max, obtained, percent: (obtained / max) * 100 });
                 }
             });
         }
         
         // 2. Regex fallback if tests array was not populated
-        if (tests.length === 0 && perfString) {
+        if (rawTests.length === 0 && perfString) {
             const regex = /([^\/]+)\/([0-9.]+)\s*\|\s*([0-9.]+)/g;
             let match;
 
@@ -16028,30 +16099,42 @@
                 const max = parseFloat(match[2]); 
                 const obtained = parseFloat(match[3]);
                 if (max > 0) {
-                    courseMax += max; 
-                    courseObtained += obtained;
-                    tests.push({ testName, max, obtained, percent: (obtained / max) * 100 });
-                    totalTests++;
+                    rawTests.push({ testName, max, obtained, percent: (obtained / max) * 100 });
                 }
             }
+        }
+
+        // Separate component tests from aggregate Internal/Total rows to prevent double-counting
+        const componentTests = rawTests.filter(t => !/^(internal|total|overall|aggregate)/i.test((t.testName || '').trim()));
+        const tests = componentTests.length > 0 ? componentTests : rawTests;
+
+        let courseMax = 0;
+        let courseObtained = 0;
+        tests.forEach(t => {
+            courseMax += t.max;
+            courseObtained += t.obtained;
+            totalTests++;
+        });
+        if (courseMax === 0 && item.totalMax > 0) {
+            courseMax = parseFloat(item.totalMax) || 0;
+            courseObtained = parseFloat(item.totalScored) || 0;
         }
 
         grandTotalMax += courseMax; 
         grandTotalObtained += courseObtained;
 
-        let gradePoint = 0;
-        let courseCredits = 3; // Default 3 credits if not found
-        if (courseMax > 0) {
-            let percent = (courseObtained / courseMax) * 100;
-            if (percent >= 90) gradePoint = 10.0;
-            else if (percent >= 80) gradePoint = 9.0;
-            else if (percent >= 70) gradePoint = 8.0;
-            else if (percent >= 60) gradePoint = 7.0;
-            else if (percent >= 55) gradePoint = 6.0;
-            else if (percent >= 50) gradePoint = 5.0;
-            else gradePoint = 0.0;
-            
-            weightedGradePoints += gradePoint * courseCredits;
+        const cCredRaw = item.credit !== undefined ? item.credit : item.credits;
+        const resolvedCred = (typeof getSubjectCredits === 'function')
+            ? getSubjectCredits({ code: courseCode, title: courseTitle, credit: cCredRaw, credits: cCredRaw })
+            : (cCredRaw !== undefined && cCredRaw !== null ? parseFloat(cCredRaw) : 3);
+        const courseCredits = (!isNaN(resolvedCred) && resolvedCred >= 0) ? resolvedCred : 3;
+
+        if (courseMax > 0 && courseCredits > 0) {
+            const percent = (courseObtained / courseMax) * 100;
+            const pred = (typeof predictGradeFromPercent === 'function')
+                ? predictGradeFromPercent(percent)
+                : { points: percent >= 91 ? 10 : percent >= 81 ? 9 : percent >= 71 ? 8 : percent >= 61 ? 7 : percent >= 56 ? 6 : percent >= 50 ? 5 : 0 };
+            weightedGradePoints += pred.points * courseCredits;
             totalCredits += courseCredits;
         }
         
@@ -16060,6 +16143,7 @@
         parsedCourses.push({
             title: courseTitle,
             code: courseCode,
+            credit: courseCredits,
             max: courseMax,
             obtained: courseObtained,
             percent: coursePercent,
@@ -16074,14 +16158,13 @@
     
     let overallGrade = 'N/A';
     if (hasAnyTests) {
-        if (overallPercent >= 90) overallGrade = 'O';
-        else if (overallPercent >= 80) overallGrade = 'A+';
-        else if (overallPercent >= 70) overallGrade = 'A';
-        else if (overallPercent >= 60) overallGrade = 'B+';
-        else if (overallPercent >= 55) overallGrade = 'B';
-        else if (overallPercent >= 50) overallGrade = 'C';
-        else overallGrade = 'F';
+        overallGrade = (typeof predictGradeFromPercent === 'function')
+            ? predictGradeFromPercent(overallPercent).grade
+            : (overallPercent >= 91 ? 'O' : overallPercent >= 81 ? 'A+' : overallPercent >= 71 ? 'A' : overallPercent >= 61 ? 'B+' : overallPercent >= 56 ? 'B' : overallPercent >= 50 ? 'C' : 'F');
     }
+
+    const activeRegKey = (typeof detectUserRegulation === 'function') ? detectUserRegulation() : '2021';
+    const regBadgeText = activeRegKey === '2026' ? '2026+ REG • 50/50' : '2021 REG • 60/40';
 
     const getColorForPercent = (p) => {
         if(p >= 80) return '#10b981'; // Green
@@ -16102,7 +16185,10 @@
             <div style="position:absolute; top:-20px; right:-20px; width:100px; height:100px; background:rgba(255,255,255,0.05); border-radius:50%;"></div>
             
             <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 15px; position:relative; z-index:1;">
-                <div style="font-family:'Montserrat', sans-serif; color: rgba(255,255,255,0.7); font-size: 11px; font-weight: 800; letter-spacing: 1.5px; text-transform: uppercase;">Academic Performance</div>
+                <div>
+                    <div style="font-family:'Montserrat', sans-serif; color: rgba(255,255,255,0.7); font-size: 11px; font-weight: 800; letter-spacing: 1.5px; text-transform: uppercase;">Academic Performance</div>
+                    <div style="display:inline-block; margin-top:4px; background: rgba(167, 139, 250, 0.22); border: 1px solid rgba(196, 181, 253, 0.35); color: #e9d5ff; font-family:'Montserrat', sans-serif; font-size: 9px; font-weight: 800; letter-spacing: 0.6px; padding: 2px 7px; border-radius: 999px;">${regBadgeText}</div>
+                </div>
                 <div style="background: rgba(255,255,255,0.2); width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center;">
                     <i class="fas fa-trophy" style="color: #fff; font-size: 12px;"></i>
                 </div>
@@ -17306,8 +17392,126 @@ function checkAndShowHolidayBanner(viewId) {
             }
         }
 
-        // ============ LEADERBOARD ============
+        // ============ LEADERBOARD & STATS SYNC ============
         let currentLeaderboardType = 'attendance';
+
+        function normalizeNetIdKey(raw) {
+            let s = String(raw || '').split('@')[0].trim().toLowerCase();
+            if (/^[a-z]1\d{4}$/.test(s)) {
+                s = s[0] + 'l' + s.slice(2);
+            }
+            return s;
+        }
+
+        function computeLeaderboardMetricsFromStorage() {
+            let overallPct = 0;
+            let estCgpa = 0;
+            try {
+                const attData = JSON.parse(localStorage.getItem('squadAttendance') || '[]');
+                let totalCond = 0, totalPres = 0;
+                attData.forEach(sub => {
+                    if (!sub) return;
+                    if ('conducted' in sub) {
+                        const c = parseFloat(sub.conducted) || 0;
+                        const p = sub.present !== undefined && sub.present !== null
+                            ? (parseFloat(sub.present) || 0)
+                            : Math.max(0, c - (parseFloat(sub.absent) || 0));
+                        if (c > 0) { totalCond += c; totalPres += p; }
+                    } else {
+                        const c = parseFloat(sub.total) || 0;
+                        const p = parseFloat(sub.present !== undefined ? sub.present : sub.attended) || 0;
+                        if (c > 0) { totalCond += c; totalPres += p; }
+                    }
+                });
+                if (totalCond > 0) {
+                    overallPct = parseFloat(((totalPres / totalCond) * 100).toFixed(1));
+                }
+            } catch (e) {}
+
+            try {
+                const marksData = JSON.parse(localStorage.getItem('squadMarks') || '[]');
+                let weightedPts = 0, totalCreds = 0;
+                marksData.forEach(item => {
+                    if (!item) return;
+                    let rawTests = [];
+                    if (Array.isArray(item.tests) && item.tests.length > 0) {
+                        item.tests.forEach(t => {
+                            const max = parseFloat(t.max !== undefined ? t.max : (t.total || 0));
+                            const obt = parseFloat(t.obtained !== undefined ? t.obtained : (t.got !== undefined ? t.got : (t.scored || 0)));
+                            if (max > 0) rawTests.push({ name: (t.test_name || t.testName || t.name || 'Test').trim(), max, obt });
+                        });
+                    } else {
+                        const perfStr = item['Test Performance'] || item.performance || item.marks || '';
+                        const rgx = /([^\/]+)\/([0-9.]+)\s*\|\s*([0-9.]+)/g;
+                        let m;
+                        while ((m = rgx.exec(perfStr)) !== null) {
+                            const max = parseFloat(m[2]), obt = parseFloat(m[3]);
+                            if (max > 0) rawTests.push({ name: m[1].trim(), max, obt });
+                        }
+                    }
+                    const comp = rawTests.filter(t => !/^(internal|total|overall|aggregate)/i.test(t.name));
+                    const active = comp.length > 0 ? comp : rawTests;
+                    let cMax = active.reduce((s, t) => s + t.max, 0);
+                    let cObt = active.reduce((s, t) => s + t.obt, 0);
+                    if (cMax === 0 && item.totalMax > 0) {
+                        cMax = parseFloat(item.totalMax) || 0;
+                        cObt = parseFloat(item.totalScored) || 0;
+                    }
+                    if (cMax > 0) {
+                        const cCredRaw = item.credit !== undefined ? item.credit : item.credits;
+                        const cred = (typeof getSubjectCredits === 'function')
+                            ? getSubjectCredits({ code: item.courseCode || item.code, title: item.courseTitle || item.name, credit: cCredRaw, credits: cCredRaw })
+                            : (parseFloat(cCredRaw) || 3);
+                        if (cred > 0) {
+                            const pct = (cObt / cMax) * 100;
+                            const gp = (typeof predictGradeFromPercent === 'function')
+                                ? predictGradeFromPercent(pct).points
+                                : (pct >= 91 ? 10 : pct >= 81 ? 9 : pct >= 71 ? 8 : pct >= 61 ? 7 : pct >= 56 ? 6 : pct >= 50 ? 5 : 0);
+                            weightedPts += gp * cred;
+                            totalCreds += cred;
+                        }
+                    }
+                });
+                if (totalCreds > 0) {
+                    estCgpa = parseFloat((weightedPts / totalCreds).toFixed(2));
+                }
+            } catch (e) {}
+
+            return { overallPct, estCgpa };
+        }
+
+        async function syncLeaderboardSnapshot(force = false) {
+            try {
+                if (!force && window._lbSnapshotSynced) return;
+                const prof = JSON.parse(localStorage.getItem('squadProfile') || '{}');
+                const rawNetId = localStorage.getItem('syncPortalNetId') || localStorage.getItem('syncRegNo') || prof.net_id || '';
+                const netId = normalizeNetIdKey(rawNetId);
+                if (!netId || /^ra\d{6,}/i.test(netId)) return;
+
+                const { overallPct, estCgpa } = computeLeaderboardMetricsFromStorage();
+                if (overallPct <= 0 && estCgpa <= 0) return;
+
+                const regNo = (prof.regNo || prof.reg_no || netId.toUpperCase()).trim().toUpperCase();
+                const name = (prof.name || netId.toUpperCase()).trim();
+                const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+                const tId = ctrl ? setTimeout(() => ctrl.abort(), 2200) : null;
+
+                await fetch(`${BACKEND_URL}/api/save_student`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    signal: ctrl ? ctrl.signal : undefined,
+                    body: JSON.stringify({
+                        net_id: netId,
+                        register_no: regNo,
+                        name: name,
+                        attendance: overallPct,
+                        cgpa: estCgpa
+                    })
+                });
+                if (tId) clearTimeout(tId);
+                window._lbSnapshotSynced = true;
+            } catch (e) {}
+        }
 
         function switchLeaderboard(type, el) {
             document.querySelectorAll('#lb-tabs .tab-btn').forEach(b => b.classList.remove('active'));
@@ -17321,6 +17525,8 @@ function checkAndShowHolidayBanner(viewId) {
             if (!list) return;
             list.innerHTML = generateSkeletonCards(5);
             try {
+                // Ensure current user's attendance & marks (including 2026+ portal users) are synced to DB
+                await syncLeaderboardSnapshot(false);
                 const res = await fetch(`${BACKEND_URL}/api/leaderboard/${type}`);
                 const data = await res.json();
                 if (!data || data.length === 0) {
@@ -17328,26 +17534,31 @@ function checkAndShowHolidayBanner(viewId) {
                     return;
                 }
 
-                // Get current user details from localStorage to highlight them
+                // Get current user details from localStorage to highlight them (including normalized 2026+ NetIDs)
                 const profile = JSON.parse(localStorage.getItem('squadProfile') || '{}');
                 const myRegRaw = profile.regNo || profile.reg_no || '';
-                const myLoginId = localStorage.getItem("syncRegNo") || '';
+                const myLoginId = localStorage.getItem("syncPortalNetId") || localStorage.getItem("syncRegNo") || profile.net_id || '';
                 const myNetId1 = myRegRaw.toUpperCase();
-                const myNetId2 = myLoginId.split('@')[0].toUpperCase();
+                const myNetId2 = normalizeNetIdKey(myLoginId).toUpperCase();
+                const myNetIdRaw = myLoginId.split('@')[0].toUpperCase();
 
                 const rankEmojis = ['', '', ''];
                 list.innerHTML = data.map((s, i) => {
-                    const val = type === 'attendance' ? `${s.overall_attendance}%` : `Score ${s.est_cgpa}`;
+                    const attDisplay = s.overall_attendance !== null && s.overall_attendance !== undefined ? s.overall_attendance : 0;
+                    const cgpaDisplay = s.est_cgpa !== null && s.est_cgpa !== undefined ? s.est_cgpa : 0;
+                    const val = type === 'attendance' ? `${attDisplay}%` : `Score ${cgpaDisplay}`;
                     const color = type === 'attendance'
-                        ? (s.overall_attendance >= 75 ? 'var(--success)' : 'var(--danger)')
-                        : (s.est_cgpa >= 9 ? 'var(--primary)' : 'var(--text-main)');
+                        ? (attDisplay >= 75 ? 'var(--success)' : 'var(--danger)')
+                        : (cgpaDisplay >= 9 ? 'var(--primary)' : 'var(--text-main)');
                     const medal = rankEmojis[i] || `#${i + 1}`;
                     
                     // Check if this row is the current user
                     const sReg = (s.register_no || '').toUpperCase();
-                    const sNet = (s.net_id || '').toUpperCase().split('@')[0];
+                    const sNet = normalizeNetIdKey(s.net_id || '').toUpperCase();
+                    const sNetRaw = (s.net_id || '').toUpperCase().split('@')[0];
                     const isMe = (myNetId1 && sReg && sReg.includes(myNetId1)) || 
                                  (myNetId2 && sNet && sNet === myNetId2) ||
+                                 (myNetIdRaw && sNetRaw && sNetRaw === myNetIdRaw) ||
                                  (myNetId1 && sNet && sNet === myNetId1.split('@')[0]) ||
                                  (myNetId2 && sReg && sReg === myNetId2);
                     const bgStyle = isMe ? 'var(--glass)' : (i === 0 ? 'rgba(255,170,0,0.08)' : 'var(--glass)');
@@ -25318,9 +25529,10 @@ const gradePoints = {
     'O': 10, 'A+': 9, 'A': 8, 'B+': 7, 'B': 6, 'C': 5, 'W': 0, 'F': 0
 };
 
-// State variables for calculators
+// State variables for calculators (REGULATION_CONFIG & regulation helpers are defined above before loadSavedData)
 let cgpaCourses = [];
 let gradeCalcCourses = [];
+let currentHelperRegulation = '2021';
 
 function getCleanCourseKey(raw) {
     if (!raw) return '';
@@ -25335,18 +25547,22 @@ function resolveCreditHeuristic(course) {
     const upCode = (course.code || '').toUpperCase().trim();
     const upTitle = (course.title || '').toUpperCase().trim();
 
-    // 1. Trust official positive credits if present from student portal
-    if (course.credit && parseFloat(course.credit) > 0) {
-        return parseFloat(course.credit);
-    }
-    if (course.credits && parseFloat(course.credits) > 0) {
-        return parseFloat(course.credits);
+    if (upCode === '21LEM201T' || upTitle.includes('PROFESSIONAL ETHICS')) {
+        return 0.0;
     }
 
-    // 2. Engineering Mathematics courses are strictly 4.0 credits in SRM
-    if (upCode.startsWith('21MAB') || upCode.startsWith('18MAB') || upCode.includes('MAB') ||
+    // 1. Trust official credits if explicitly present from student portal (including 0)
+    const rawCred = course.credit !== undefined ? course.credit : course.credits;
+    if (rawCred !== undefined && rawCred !== null && rawCred !== '' && !isNaN(parseFloat(rawCred))) {
+        const parsed = parseFloat(rawCred);
+        if (parsed >= 0) return parsed;
+    }
+
+    // 2. Integrated J courses & Engineering Mathematics are 4.0 credits in SRM
+    if (upCode.endsWith('J') || upCode.includes('MAB') ||
         upTitle.includes('MATHEMATICS') || upTitle.includes('TRANSFORMS') || upTitle.includes('CALCULUS') ||
-        upTitle.includes('LINEAR ALGEBRA') || upTitle.includes('PROBABILITY') || upTitle.includes('DISCRETE')) {
+        upTitle.includes('LINEAR ALGEBRA') || upTitle.includes('PROBABILITY') || upTitle.includes('DISCRETE') ||
+        upTitle.includes('BOUNDARY VALUE')) {
         return 4.0;
     }
     
@@ -25355,15 +25571,40 @@ function resolveCreditHeuristic(course) {
         return 2.0;
     }
     if (upTitle.includes('VALUE ADDED') || upTitle.includes('VALUE EDUCATION') || upTitle.includes('UNIVERSAL HUMAN VALUES') || upTitle.includes('UHV') || upTitle.includes('CONSTITUTION')) {
-        return 1.0;
+        return 3.0;
     }
 
     return 3.0;
 }
 
+function computeInternalForRegulation(course, regKey) {
+    const cfg = getRegulationCfg(regKey);
+    const iMax = cfg.internalMax;
+    if (!course) return 0;
+
+    if (course.aggregatedTest && course.aggregatedTest.max === iMax) {
+        return Math.min(iMax, Math.max(0, parseFloat(course.aggregatedTest.obtained.toFixed(1))));
+    }
+    if (course.actualMax === iMax && course.actualObtained !== undefined) {
+        return Math.min(iMax, Math.max(0, parseFloat(course.actualObtained.toFixed(1))));
+    }
+    if (course.actualMax > 0) {
+        const scaled = (course.actualObtained / course.actualMax) * iMax;
+        return Math.min(iMax, Math.max(0, parseFloat(scaled.toFixed(1))));
+    }
+    if (typeof course.fallbackInternal === 'number') {
+        const prevMax = course.fallbackFromMax || 60;
+        const scaled = (course.fallbackInternal / prevMax) * iMax;
+        return Math.min(iMax, Math.max(0, parseFloat(scaled.toFixed(1))));
+    }
+    return 0;
+}
+
 function initCalculators() {
     cgpaCourses = [];
     gradeCalcCourses = [];
+    currentHelperRegulation = detectUserRegulation();
+    const cfg = getRegulationCfg(currentHelperRegulation);
     
     let marksData = [];
     try { marksData = JSON.parse(localStorage.getItem('squadMarks')) || []; } catch(e) {}
@@ -25376,17 +25617,19 @@ function initCalculators() {
 
     const courseMap = new Map();
 
-    // 1. Ingest savedCourses (official timetable from Academia)
+    // 1. Ingest savedCourses (official timetable from Academia/Portal)
     savedCourses.forEach(c => {
         const code = (c.course_code || c.code || '').trim();
         const base = getCleanCourseKey(code);
         if (base) {
-            let cred = parseFloat(c.credit) || 0;
+            const rawC = c.credit !== undefined ? c.credit : c.credits;
+            const cred = rawC !== undefined && rawC !== null && !isNaN(parseFloat(rawC)) ? parseFloat(rawC) : undefined;
             courseMap.set(base, {
                 title: c.course_title || c.title || 'Course',
                 code: code,
                 credit: cred,
-                perf: ''
+                perf: '',
+                rawTests: null
             });
         }
     });
@@ -25397,13 +25640,15 @@ function initCalculators() {
         const base = getCleanCourseKey(code);
         if (base) {
             const existing = courseMap.get(base);
-            const aCred = parseFloat(a.credit) || 0;
-            const cred = aCred > 0 ? aCred : (existing && existing.credit > 0 ? existing.credit : 0);
+            const rawC = a.credit !== undefined ? a.credit : a.credits;
+            const aCred = rawC !== undefined && rawC !== null && !isNaN(parseFloat(rawC)) ? parseFloat(rawC) : undefined;
+            const cred = aCred !== undefined ? aCred : (existing ? existing.credit : undefined);
             courseMap.set(base, {
                 title: a.courseTitle || (existing ? existing.title : 'Course'),
                 code: code,
                 credit: cred,
-                perf: existing ? existing.perf : ''
+                perf: existing ? existing.perf : '',
+                rawTests: existing ? existing.rawTests : null
             });
         }
     });
@@ -25414,7 +25659,9 @@ function initCalculators() {
         const base = getCleanCourseKey(code);
         const title = m.courseTitle || m.CourseTitle || m.name || '';
         const perf = m['Test Performance'] || m.performance || m.marks || '';
-        const mCred = parseFloat(m.credit) || 0;
+        const rawC = m.credit !== undefined ? m.credit : m.credits;
+        const mCred = rawC !== undefined && rawC !== null && !isNaN(parseFloat(rawC)) ? parseFloat(rawC) : undefined;
+        const mTests = Array.isArray(m.tests) && m.tests.length > 0 ? m.tests : null;
 
         if (base && courseMap.has(base)) {
             const existing = courseMap.get(base);
@@ -25425,14 +25672,16 @@ function initCalculators() {
                     existing.perf = existing.perf + '   ' + perf;
                 }
             }
-            if (mCred > 0 && (!existing.credit || existing.credit === 0)) existing.credit = mCred;
+            if (mTests && (!existing.rawTests || existing.rawTests.length === 0)) existing.rawTests = mTests;
+            if (mCred !== undefined && (existing.credit === undefined || existing.credit === 0)) existing.credit = mCred;
             if (title && (!existing.title || existing.title === 'Course')) existing.title = title;
         } else if (base) {
             courseMap.set(base, {
                 title: title || 'Course',
                 code: code,
                 credit: mCred,
-                perf: perf
+                perf: perf,
+                rawTests: mTests
             });
         } else if (title) {
             const titleKey = title.toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -25440,7 +25689,8 @@ function initCalculators() {
                 title: title,
                 code: 'THEORY',
                 credit: mCred,
-                perf: perf
+                perf: perf,
+                rawTests: mTests
             });
         }
     });
@@ -25452,18 +25702,30 @@ function initCalculators() {
         const credit = resolveCreditHeuristic(c);
 
         let testList = [];
-        const regex = /([^\/]+)\/([0-9.]+)\s*\|\s*([0-9.]+)/g;
-        let match;
-        while ((match = regex.exec(perfString)) !== null) {
-            let tName = match[1].trim();
-            let maxM = parseFloat(match[2]);
-            let obtM = parseFloat(match[3]);
-            if (!isNaN(maxM) && maxM > 0 && !isNaN(obtM)) {
-                testList.push({ name: tName, max: maxM, obtained: obtM });
+        if (Array.isArray(c.rawTests) && c.rawTests.length > 0) {
+            c.rawTests.forEach(t => {
+                const tName = (t.test_name || t.testName || t.name || 'Test').trim();
+                const maxM = parseFloat(t.max !== undefined ? t.max : (t.total || 0));
+                const obtM = parseFloat(t.obtained !== undefined ? t.obtained : (t.got !== undefined ? t.got : (t.scored || 0)));
+                if (!isNaN(maxM) && maxM > 0 && !isNaN(obtM)) {
+                    testList.push({ name: tName, max: maxM, obtained: obtM });
+                }
+            });
+        }
+        if (testList.length === 0 && perfString) {
+            const regex = /([^\/]+)\/([0-9.]+)\s*\|\s*([0-9.]+)/g;
+            let match;
+            while ((match = regex.exec(perfString)) !== null) {
+                let tName = match[1].trim();
+                let maxM = parseFloat(match[2]);
+                let obtM = parseFloat(match[3]);
+                if (!isNaN(maxM) && maxM > 0 && !isNaN(obtM)) {
+                    testList.push({ name: tName, max: maxM, obtained: obtM });
+                }
             }
         }
 
-        // Separate component tests (CT-1, CT-2, Model, Assignments) from aggregate rows (Internal, Total)
+        // Separate component tests (CT-1, CT-2, CLA, Model) from aggregate rows (Internal, Total)
         let componentTests = testList.filter(t => !/^(internal|total|overall|aggregate)/i.test(t.name.trim()));
         let aggregatedTest = testList.find(t => /^(internal|total|overall|aggregate)/i.test(t.name.trim()));
         
@@ -25471,49 +25733,38 @@ function initCalculators() {
         let courseMax = activeTests.reduce((sum, t) => sum + t.max, 0);
         let courseObtained = activeTests.reduce((sum, t) => sum + t.obtained, 0);
 
-        // Determine initial grade estimate
+        // Determine initial predicted grade estimate using percentage across active tests
         let grade = 'O';
         if (courseMax > 0) {
-            let percent = (courseObtained / courseMax) * 100;
-            if (percent >= 90) grade = 'O';
-            else if (percent >= 80) grade = 'A+';
-            else if (percent >= 70) grade = 'A';
-            else if (percent >= 60) grade = 'B+';
-            else if (percent >= 55) grade = 'B';
-            else if (percent >= 50) grade = 'C';
-            else grade = 'F';
+            const percent = (courseObtained / courseMax) * 100;
+            grade = predictGradeFromPercent(percent).grade;
         }
+
+        const courseObj = {
+            title: title,
+            code: code,
+            credits: credit,
+            actualObtained: courseObtained > 0 ? parseFloat(courseObtained.toFixed(1)) : 0,
+            actualMax: courseMax > 0 ? parseFloat(courseMax.toFixed(1)) : 0,
+            aggregatedTest: aggregatedTest || null,
+            tests: activeTests
+        };
+
+        const internalScore = computeInternalForRegulation(courseObj, currentHelperRegulation);
+        const autoTarget = getHighestAchievableGrade(internalScore, currentHelperRegulation);
 
         cgpaCourses.push({
             title: title,
             code: code,
             credits: credit,
-            grade: grade
+            grade: grade,
+            internal: internalScore
         });
 
-        // Exact SRM internal score calculation out of 60
-        let internalScore = 0;
-        if (aggregatedTest && aggregatedTest.max === 60) {
-            internalScore = aggregatedTest.obtained;
-        } else if (courseMax === 60) {
-            internalScore = courseObtained;
-        } else if (courseMax > 0) {
-            internalScore = (courseObtained / courseMax) * 60;
-        } else {
-            internalScore = 0;
-        }
-        internalScore = Math.min(60, Math.max(0, parseFloat(internalScore.toFixed(1))));
-
-        const autoTarget = getHighestAchievableGrade(internalScore);
         gradeCalcCourses.push({
-            title: title,
-            code: code,
-            credits: credit,
+            ...courseObj,
             internal: internalScore,
             calculatedInternal: internalScore,
-            actualObtained: courseObtained > 0 ? parseFloat(courseObtained.toFixed(1)) : 0,
-            actualMax: courseMax > 0 ? parseFloat(courseMax.toFixed(1)) : 0,
-            tests: activeTests,
             target: autoTarget
         });
     });
@@ -25522,7 +25773,22 @@ function initCalculators() {
         cgpaCourses.push({ title: 'Course 1', code: 'THEORY', credits: 3.0, grade: 'O' });
     }
     if (gradeCalcCourses.length === 0) {
-        gradeCalcCourses.push({ title: 'Course 1', code: 'THEORY', credits: 3.0, internal: 50, calculatedInternal: 50, actualObtained: 0, actualMax: 0, tests: [], target: getHighestAchievableGrade(50) });
+        const defaultInt = currentHelperRegulation === '2026' ? 42 : 50;
+        const fallbackCourse = {
+            title: 'Course 1',
+            code: 'THEORY',
+            credits: 3.0,
+            internal: defaultInt,
+            calculatedInternal: defaultInt,
+            fallbackInternal: defaultInt,
+            fallbackFromMax: cfg.internalMax,
+            actualObtained: 0,
+            actualMax: 0,
+            aggregatedTest: null,
+            tests: [],
+            target: getHighestAchievableGrade(defaultInt, currentHelperRegulation)
+        };
+        gradeCalcCourses.push(fallbackCourse);
     }
 }
 
@@ -25532,8 +25798,9 @@ function initCalculators() {
 // ====================================================
 let currentHelperGpaTab = 'grade'; // 'cgpa' or 'grade'
 
-function getHighestAchievableGrade(internalScore) {
-    const internals = Math.max(0, parseFloat(internalScore) || 0);
+function getHighestAchievableGrade(internalScore, regKey = currentHelperRegulation) {
+    const cfg = getRegulationCfg(regKey);
+    const internals = Math.max(0, Math.min(cfg.internalMax, parseFloat(internalScore) || 0));
     const grades = [
         { grade: 'O', threshold: 91 },
         { grade: 'A+', threshold: 81 },
@@ -25543,8 +25810,8 @@ function getHighestAchievableGrade(internalScore) {
         { grade: 'C', threshold: 50 }
     ];
     for (const g of grades) {
-        const needed = Math.ceil((g.threshold - internals) * (75 / 40));
-        if (needed <= 75) {
+        const needed = Math.ceil(((g.threshold - internals) * cfg.examMax) / cfg.externalWeight);
+        if (needed <= cfg.examMax) {
             return g.grade;
         }
     }
@@ -25615,46 +25882,56 @@ function injectHelperMascots() {
     if (gpaEl) gpaEl.innerHTML = getHelperMascotSvg(88, 108, 'gpa');
 }
 
-function computeHelperTargetFormula(internalMarks, targetGrade) {
+function computeHelperTargetFormula(internalMarks, targetGrade, regKey = currentHelperRegulation) {
+    const cfg = getRegulationCfg(regKey);
     const thresholds = {
         'O': 91, 'A+': 81, 'A': 71, 'B+': 61, 'B': 56, 'C': 50, 'F': 0
     };
     const targetThreshold = thresholds[targetGrade] !== undefined ? thresholds[targetGrade] : 71;
-    const internal = Math.max(0, Math.min(60, parseFloat(internalMarks) || 0));
+    const internal = Math.max(0, Math.min(cfg.internalMax, parseFloat(internalMarks) || 0));
 
-    // Exact formula from Screenshot 1:
-    // External marks = max(0, (target threshold - internal marks) * 75 / 40)
+    // Unified formula: External marks = max(0, (target threshold - internal marks) * examMax / externalWeight)
     const neededThresholdDiff = targetThreshold - internal;
     if (neededThresholdDiff <= 0) {
         return {
             needed: 0,
-            effectiveNeeded: 38, // 50% written passing minimum in SRM
+            effectiveNeeded: cfg.passExamMin,
             isSecured: true,
             isUnreachable: false,
             converted: 0,
             threshold: targetThreshold,
-            internal: internal
+            internal: internal,
+            internalMax: cfg.internalMax,
+            externalWeight: cfg.externalWeight,
+            examMax: cfg.examMax,
+            passExamMin: cfg.passExamMin,
+            regulationKey: cfg.key
         };
     }
 
-    const exactExternal = (neededThresholdDiff * 75) / 40;
+    const exactExternal = (neededThresholdDiff * cfg.examMax) / cfg.externalWeight;
     const reqExamMarks = Math.ceil(exactExternal);
+    const converted = parseFloat(((reqExamMarks * cfg.externalWeight) / cfg.examMax).toFixed(1));
 
-    if (reqExamMarks > 75) {
+    if (reqExamMarks > cfg.examMax) {
         return {
             needed: reqExamMarks,
             effectiveNeeded: reqExamMarks,
             isSecured: false,
             isUnreachable: true,
-            converted: parseFloat(((reqExamMarks * 40) / 75).toFixed(1)),
+            converted: converted,
             threshold: targetThreshold,
-            internal: internal
+            internal: internal,
+            internalMax: cfg.internalMax,
+            externalWeight: cfg.externalWeight,
+            examMax: cfg.examMax,
+            passExamMin: cfg.passExamMin,
+            regulationKey: cfg.key
         };
     }
 
-    // Pass minimum requirement in SRM is 38 / 75 (50%)
-    const effectiveNeeded = Math.max(38, reqExamMarks);
-    const converted = parseFloat(((reqExamMarks * 40) / 75).toFixed(1));
+    // Pass minimum requirement in SRM is 50% in written exam (38/75 for 2021, 50/100 for 2026+)
+    const effectiveNeeded = Math.max(cfg.passExamMin, reqExamMarks);
 
     return {
         needed: reqExamMarks,
@@ -25663,8 +25940,99 @@ function computeHelperTargetFormula(internalMarks, targetGrade) {
         isUnreachable: false,
         converted: converted,
         threshold: targetThreshold,
-        internal: internal
+        internal: internal,
+        internalMax: cfg.internalMax,
+        externalWeight: cfg.externalWeight,
+        examMax: cfg.examMax,
+        passExamMin: cfg.passExamMin,
+        regulationKey: cfg.key
     };
+}
+
+function updateRegulationUiCopy() {
+    const cfg = getRegulationCfg(currentHelperRegulation);
+    const detected = detectUserRegulation();
+    const regSelect = document.getElementById('gp-regulation-select');
+    if (regSelect) regSelect.value = cfg.key;
+
+    const autoBadge = document.getElementById('gp-reg-auto-badge');
+    if (autoBadge) {
+        if (detected === cfg.key) {
+            autoBadge.innerText = detected === '2026' ? 'Auto-detected (2026+)' : 'Auto-detected (2021)';
+            autoBadge.style.display = 'inline-block';
+        } else {
+            autoBadge.style.display = 'none';
+        }
+    }
+
+    const planSub = document.getElementById('gp-plan-sub');
+    if (planSub) {
+        planSub.innerText = `${cfg.internalMax} internal + ${cfg.externalWeight} external. The end-semester exam is out of ${cfg.examMax}.`;
+    }
+
+    const intMaxLabel = document.getElementById('gp-internal-max-label');
+    if (intMaxLabel) intMaxLabel.innerText = `out of ${cfg.internalMax}`;
+
+    const intInput = document.getElementById('gp-internal-input');
+    if (intInput) intInput.max = String(cfg.internalMax);
+
+    const bSub = document.getElementById('gp-breakdown-sub');
+    if (bSub) {
+        bSub.innerText = `Separately auto-detected internals (/${cfg.internalMax}) with required end-sem written exam marks (out of ${cfg.examMax})`;
+    }
+
+    const fSub = document.getElementById('gp-formula-sub');
+    if (fSub) {
+        fSub.innerText = `${cfg.shortLabel}: ${cfg.internalMax} internal + ${cfg.externalWeight} external, with the end-semester exam written out of ${cfg.examMax}.`;
+    }
+    const fDesc = document.getElementById('gp-formula-desc');
+    if (fDesc) {
+        fDesc.innerText = `Targets requiring more than ${cfg.examMax} external marks are shown as unreachable.`;
+    }
+    const fExpr = document.getElementById('gp-formula-expr');
+    if (fExpr) {
+        fExpr.innerText = `External marks = max(0, (target threshold - internal marks) * ${cfg.examMax} / ${cfg.externalWeight})`;
+    }
+
+    const cgpaRegNote = document.getElementById('cgpa-reg-note');
+    if (cgpaRegNote) {
+        cgpaRegNote.innerText = `${cfg.shortLabel === '2026+ regulation' ? '2026+ Regulation' : '2021 Regulation'} (${cfg.internalMax} Int + ${cfg.externalWeight} Ext) • Grades pre-predicted from your current internals.`;
+    }
+}
+
+function onRegulationChange(newRegKey) {
+    currentHelperRegulation = (newRegKey === '2026') ? '2026' : '2021';
+    const cfg = getRegulationCfg(currentHelperRegulation);
+    const prevMax = cfg.key === '2026' ? 60 : 50;
+
+    if (Array.isArray(gradeCalcCourses)) {
+        gradeCalcCourses.forEach(c => {
+            if (!c) return;
+            c.fallbackFromMax = prevMax;
+            if (typeof c.internal === 'number' && !c.actualMax) {
+                c.fallbackInternal = c.internal;
+            }
+            const recomputed = computeInternalForRegulation(c, currentHelperRegulation);
+            c.calculatedInternal = recomputed;
+            c.internal = recomputed;
+            c.target = getHighestAchievableGrade(recomputed, currentHelperRegulation);
+        });
+    }
+
+    if (selectedGpCourseIdx === 'custom') {
+        const internalInput = document.getElementById('gp-internal-input');
+        const targetSelect = document.getElementById('gp-target-select');
+        const curVal = parseFloat(internalInput?.value);
+        if (!isNaN(curVal) && curVal > cfg.internalMax && internalInput) {
+            internalInput.value = cfg.internalMax;
+        }
+        const activeVal = parseFloat(internalInput?.value) || 0;
+        if (targetSelect) {
+            targetSelect.value = getHighestAchievableGrade(activeVal, currentHelperRegulation);
+        }
+    }
+
+    renderHelperGradePredictor();
 }
 
 function openCgpaCalculator() {
@@ -25735,6 +26103,7 @@ function setHelperGpaTab(tab) {
 
     injectHelperMascots();
 
+    updateRegulationUiCopy();
     if (currentHelperGpaTab === 'grade') {
         if (gradeView) gradeView.style.display = 'block';
         if (gpaView) gpaView.style.display = 'none';
@@ -25751,6 +26120,7 @@ function setHelperGpaTab(tab) {
 }
 
 function renderHelperGpaCalculator() {
+    updateRegulationUiCopy();
     const list = document.getElementById('hgpa-course-rows');
     if (!list) return;
 
@@ -25769,7 +26139,7 @@ function renderHelperGpaCalculator() {
         rowsHtml += `
         <div class="hgpa-course-row" style="display: flex; gap: 8px; margin-bottom: 12px; align-items: center;">
             <input type="text" class="hgpa-input" value="${escapeHtml(titleVal)}" placeholder="Course name (optional)" oninput="updateGpaCourseField(${i}, 'title', this.value)" style="flex: 2; min-width: 0;">
-            <input type="number" class="hgpa-input" value="${creditsVal}" placeholder="Credits" step="0.5" min="0.5" max="12" oninput="updateGpaCourseField(${i}, 'credits', this.value)" style="width: 82px; flex-shrink: 0; text-align: center;">
+            <input type="number" class="hgpa-input" value="${creditsVal}" placeholder="Credits" step="0.5" min="0" max="12" oninput="updateGpaCourseField(${i}, 'credits', this.value)" style="width: 82px; flex-shrink: 0; text-align: center;">
             <select class="hgpa-select" onchange="updateGpaCourseField(${i}, 'grade', this.value)" style="flex: 1.1; min-width: 0; cursor: pointer;">
                 <option value="O" ${gradeVal==='O'?'selected':''}>O</option>
                 <option value="A+" ${gradeVal==='A+'?'selected':''}>A+</option>
@@ -25798,6 +26168,9 @@ function renderHelperGpaCalculator() {
 function updateGpaCourseField(index, field, value) {
     if (cgpaCourses[index]) {
         cgpaCourses[index][field] = value;
+        if (field === 'credits' || field === 'grade') {
+            computeAndDisplayGpaResult(false);
+        }
     }
 }
 
@@ -25857,6 +26230,7 @@ function computeAndDisplayGpaResult(hasCalculated = true) {
 }
 
 function renderHelperGradePredictor() {
+    updateRegulationUiCopy();
     const select = document.getElementById('gp-course-select');
     if (!select) return;
 
@@ -25864,12 +26238,13 @@ function renderHelperGradePredictor() {
         initCalculators();
     }
 
+    const regCfg = getRegulationCfg(currentHelperRegulation);
     let optionsHtml = '';
     gradeCalcCourses.forEach((c, idx) => {
         const codePart = c.code ? `[${c.code}] ` : '';
         const titlePart = c.title || `Subject ${idx+1}`;
         const internalVal = parseFloat(c.internal).toFixed(1);
-        optionsHtml += `<option value="${idx}">${codePart}${titlePart} • ${internalVal}/60</option>`;
+        optionsHtml += `<option value="${idx}">${codePart}${titlePart} • ${internalVal}/${regCfg.internalMax}</option>`;
     });
     optionsHtml += `<option value="custom">✏️ Custom / Manual Marks Entry</option>`;
     select.innerHTML = optionsHtml;
@@ -25886,22 +26261,28 @@ function renderHelperGradePredictor() {
 function onGpCourseSelected(val) {
     const internalInput = document.getElementById('gp-internal-input');
     const targetSelect = document.getElementById('gp-target-select');
+    const regCfg = getRegulationCfg(currentHelperRegulation);
 
     if (val === 'custom') {
         selectedGpCourseIdx = 'custom';
         if (internalInput) {
             internalInput.value = '';
-            internalInput.placeholder = 'Enter internal marks out of 60';
+            internalInput.max = regCfg.internalMax;
+            internalInput.placeholder = `Enter internal marks out of ${regCfg.internalMax}`;
             internalInput.focus();
         }
     } else {
         selectedGpCourseIdx = parseInt(val) || 0;
         const course = gradeCalcCourses[selectedGpCourseIdx];
         if (course) {
-            const internalVal = parseFloat(course.internal) || 0;
-            if (internalInput) internalInput.value = internalVal.toFixed(1);
+            const internalVal = Math.max(0, Math.min(regCfg.internalMax, parseFloat(course.internal) || 0));
+            if (internalInput) {
+                internalInput.max = regCfg.internalMax;
+                internalInput.placeholder = `Enter internal marks out of ${regCfg.internalMax}`;
+                internalInput.value = internalVal.toFixed(1);
+            }
             if (!course.target) {
-                course.target = getHighestAchievableGrade(internalVal);
+                course.target = getHighestAchievableGrade(internalVal, currentHelperRegulation);
             }
             if (targetSelect) targetSelect.value = course.target;
         }
@@ -25910,18 +26291,21 @@ function onGpCourseSelected(val) {
 }
 
 function onGpInternalInputChanged(val) {
-    const internalVal = Math.max(0, parseFloat(val) || 0);
+    const regCfg = getRegulationCfg(currentHelperRegulation);
+    const internalVal = Math.max(0, Math.min(regCfg.internalMax, parseFloat(val) || 0));
     const targetSelect = document.getElementById('gp-target-select');
     
     // Automatically select the highest achievable grade for this new internal mark!
-    const bestTarget = getHighestAchievableGrade(internalVal);
+    const bestTarget = getHighestAchievableGrade(internalVal, currentHelperRegulation);
     if (targetSelect) {
         targetSelect.value = bestTarget;
     }
     if (typeof selectedGpCourseIdx === 'number' && gradeCalcCourses[selectedGpCourseIdx]) {
+        gradeCalcCourses[selectedGpCourseIdx].internal = internalVal;
         gradeCalcCourses[selectedGpCourseIdx].target = bestTarget;
     }
     calculateGradePredictorTarget();
+    renderAllSubjectsTargetBreakdown();
 }
 
 function calculateGradePredictorTarget() {
@@ -25939,7 +26323,9 @@ function calculateGradePredictorTarget() {
         renderAllSubjectsTargetBreakdown();
     }
 
-    const calc = computeHelperTargetFormula(internalVal, targetGrade);
+    const regCfg = getRegulationCfg(currentHelperRegulation);
+    const regDesc = currentHelperRegulation === '2026' ? '2026+ regulation' : '2021 regulation';
+    const calc = computeHelperTargetFormula(internalVal, targetGrade, currentHelperRegulation);
 
     if (calc.isUnreachable) {
         resBox.innerHTML = `
@@ -25947,10 +26333,10 @@ function calculateGradePredictorTarget() {
                 Unreachable
             </div>
             <div style="font-size: 13px; font-weight: 700; color: #F87171; margin-bottom: 6px;">
-                Requires ${calc.needed} / 75 in final exam
+                Requires ${calc.needed} / ${regCfg.examMax} in final exam
             </div>
             <p style="font-size: 13px; color: var(--text-sub, #a1a1aa); line-height: 1.5; margin: 0;">
-                Targets requiring more than 75 external marks are unreachable under 2021 regulation. Try targeting the next grade.
+                Targets requiring more than ${regCfg.examMax} external marks are unreachable under ${regDesc}. Try targeting the next grade.
             </p>
         `;
     } else if (calc.isSecured) {
@@ -25962,24 +26348,24 @@ function calculateGradePredictorTarget() {
                 Current internals satisfy ${targetGrade} (${calc.threshold} threshold)
             </div>
             <p style="font-size: 13px; color: var(--text-sub, #a1a1aa); line-height: 1.5; margin: 0;">
-                You only need the university minimum passing score of <strong style="color: #ffffff;">38 / 75</strong> (50%) in the written exam.
+                You only need the university minimum passing score of <strong style="color: #ffffff;">${regCfg.passExamMin} / ${regCfg.examMax}</strong> (50%) in the written exam.
             </p>
         `;
     } else {
-        const passMinNotice = calc.needed < 38 
-            ? `<div style="font-size: 11px; font-weight: 700; color: #FBBF24; margin-top: 6px; background: rgba(245, 158, 11, 0.15); border: 1px solid rgba(245, 158, 11, 0.3); padding: 4px 8px; border-radius: 6px; display: inline-block;">⚠️ Note: Minimum 38/75 (50%) required by SRM to pass</div>`
+        const passMinNotice = calc.needed < regCfg.passExamMin 
+            ? `<div style="font-size: 11px; font-weight: 700; color: #FBBF24; margin-top: 6px; background: rgba(245, 158, 11, 0.15); border: 1px solid rgba(245, 158, 11, 0.3); padding: 4px 8px; border-radius: 6px; display: inline-block;">⚠️ Note: Minimum ${regCfg.passExamMin}/${regCfg.examMax} (50%) required by SRM to pass</div>`
             : '';
 
         resBox.innerHTML = `
             <div style="display: flex; align-items: baseline; gap: 6px; margin-bottom: 8px;">
                 <span style="font-size: 54px; font-weight: 900; color: #C4B5FD; line-height: 1; letter-spacing: -1.5px;">${calc.needed}</span>
-                <span style="font-size: 22px; font-weight: 800; color: var(--text-sub, #a1a1aa);">/ 75</span>
+                <span style="font-size: 22px; font-weight: 800; color: var(--text-sub, #a1a1aa);">/ ${regCfg.examMax}</span>
             </div>
             <p style="font-size: 14px; color: var(--text-main, #ffffff); line-height: 1.5; font-weight: 600; margin: 0 0 6px 0;">
-                You need <strong style="color: #C4B5FD;">${calc.needed} marks out of 75</strong> (${calc.converted}/40 converted) in the end-semester exam for grade <strong style="color: #A78BFA;">${targetGrade}</strong>.
+                You need <strong style="color: #C4B5FD;">${calc.needed} marks out of ${regCfg.examMax}</strong> (${calc.converted}/${regCfg.externalWeight} converted) in the end-semester exam for grade <strong style="color: #A78BFA;">${targetGrade}</strong>.
             </p>
             <div style="font-size: 12px; color: var(--text-sub, #a1a1aa); line-height: 1.4;">
-                Internal score: <strong style="color: var(--text-main, #ffffff);">${calc.internal.toFixed(1)}/60</strong> • Target threshold: <strong style="color: var(--text-main, #ffffff);">${calc.threshold} marks</strong>
+                Internal score: <strong style="color: var(--text-main, #ffffff);">${calc.internal.toFixed(1)}/${regCfg.internalMax}</strong> • Target threshold: <strong style="color: var(--text-main, #ffffff);">${calc.threshold} marks</strong>
             </div>
             ${passMinNotice}
         `;
@@ -25988,49 +26374,62 @@ function calculateGradePredictorTarget() {
 
 function resetGradePredictorTarget() {
     if (typeof selectedGpCourseIdx === 'number' && gradeCalcCourses[selectedGpCourseIdx]) {
-        const original = gradeCalcCourses[selectedGpCourseIdx].calculatedInternal;
+        const regCfg = getRegulationCfg(currentHelperRegulation);
+        const original = Math.min(regCfg.internalMax, Math.max(0, parseFloat(gradeCalcCourses[selectedGpCourseIdx].calculatedInternal) || 0));
         gradeCalcCourses[selectedGpCourseIdx].internal = original;
-        gradeCalcCourses[selectedGpCourseIdx].target = getHighestAchievableGrade(original);
+        gradeCalcCourses[selectedGpCourseIdx].target = getHighestAchievableGrade(original, currentHelperRegulation);
     }
     const targetSelect = document.getElementById('gp-target-select');
     if (targetSelect && typeof selectedGpCourseIdx === 'number' && gradeCalcCourses[selectedGpCourseIdx]) {
         targetSelect.value = gradeCalcCourses[selectedGpCourseIdx].target;
     }
     onGpCourseSelected(selectedGpCourseIdx);
+    renderAllSubjectsTargetBreakdown();
 }
 
 function renderAllSubjectsTargetBreakdown() {
     const container = document.getElementById('hgpa-all-subjects-list');
+    const cgpaPill = document.getElementById('gp-projected-cgpa-pill');
     if (!container) return;
 
+    const regCfg = getRegulationCfg(currentHelperRegulation);
     if (!gradeCalcCourses || gradeCalcCourses.length === 0) {
         container.innerHTML = '<div style="color: var(--text-sub, #a1a1aa); font-size: 13px; text-align: center; padding: 20px;">No enrolled subjects found.</div>';
+        if (cgpaPill) cgpaPill.style.display = 'none';
         return;
     }
 
     let rowsHtml = '';
+    let weightedPts = 0;
+    let totalWeightedCreds = 0;
     gradeCalcCourses.forEach((c, i) => {
         const title = c.title || `Subject ${i+1}`;
         const code = c.code || 'THEORY';
-        const internal = parseFloat(c.internal) || 0;
+        const internal = Math.max(0, Math.min(regCfg.internalMax, parseFloat(c.internal) || 0));
         if (!c.target) {
-            c.target = getHighestAchievableGrade(internal);
+            c.target = getHighestAchievableGrade(internal, currentHelperRegulation);
         }
         const target = c.target;
-        const calc = computeHelperTargetFormula(internal, target);
+        const calc = computeHelperTargetFormula(internal, target, currentHelperRegulation);
+        const subjCredits = parseFloat(c.credits);
+        if (!isNaN(subjCredits) && subjCredits > 0) {
+            const pts = typeof gradePoints !== 'undefined' && gradePoints[target] !== undefined ? gradePoints[target] : 0;
+            weightedPts += pts * subjCredits;
+            totalWeightedCreds += subjCredits;
+        }
 
         let neededBadge = '';
         if (calc.isUnreachable) {
-            neededBadge = `<span style="background: rgba(239, 68, 68, 0.15); color: #FCA5A5; border: 1px solid rgba(239, 68, 68, 0.3); padding: 5px 12px; border-radius: 9999px; font-size: 12px; font-weight: 800;">Unreachable (>75)</span>`;
+            neededBadge = `<span style="background: rgba(239, 68, 68, 0.15); color: #FCA5A5; border: 1px solid rgba(239, 68, 68, 0.3); padding: 5px 12px; border-radius: 9999px; font-size: 12px; font-weight: 800;">Unreachable (>${regCfg.examMax})</span>`;
         } else if (calc.isSecured) {
-            neededBadge = `<span style="background: rgba(16, 185, 129, 0.18); color: #6EE7B7; border: 1px solid rgba(16, 185, 129, 0.35); padding: 5px 12px; border-radius: 9999px; font-size: 12px; font-weight: 800;">Secured (Min 38/75)</span>`;
+            neededBadge = `<span style="background: rgba(16, 185, 129, 0.18); color: #6EE7B7; border: 1px solid rgba(16, 185, 129, 0.35); padding: 5px 12px; border-radius: 9999px; font-size: 12px; font-weight: 800;">Secured (Min ${regCfg.passExamMin}/${regCfg.examMax})</span>`;
         } else {
             neededBadge = `
                 <div style="text-align: right;">
                     <span style="background: rgba(124, 58, 237, 0.25); color: #E9D5FF; border: 1px solid rgba(167, 139, 250, 0.4); padding: 5px 14px; border-radius: 9999px; font-size: 13px; font-weight: 900;">
-                        ${calc.needed} <span style="font-size: 11px; font-weight: 700; color: #A78BFA;">/ 75</span>
+                        ${calc.needed} <span style="font-size: 11px; font-weight: 700; color: #A78BFA;">/ ${regCfg.examMax}</span>
                     </span>
-                    ${calc.needed < 38 ? '<div style="font-size: 10px; color: #FBBF24; font-weight: 700; margin-top: 2px;">Min 38 to pass</div>' : ''}
+                    ${calc.needed < regCfg.passExamMin ? `<div style="font-size: 10px; color: #FBBF24; font-weight: 700; margin-top: 2px;">Min ${regCfg.passExamMin} to pass</div>` : ''}
                 </div>
             `;
         }
@@ -26041,7 +26440,7 @@ function renderAllSubjectsTargetBreakdown() {
                 <div style="font-weight: 800; font-size: 14px; color: var(--text-main, #ffffff); line-height: 1.3;">${escapeHtml(title)}</div>
                 <div style="display: flex; align-items: center; gap: 8px; margin-top: 4px;">
                     <span style="font-size: 11px; font-weight: 700; color: var(--text-sub, #a1a1aa); font-family: monospace;">${code}</span>
-                    <span style="background: rgba(124, 58, 237, 0.2); color: #C4B5FD; border: 1px solid rgba(167, 139, 250, 0.25); font-size: 11px; font-weight: 800; padding: 1px 7px; border-radius: 6px;">${internal.toFixed(1)} / 60 Internal</span>
+                    <span style="background: rgba(124, 58, 237, 0.2); color: #C4B5FD; border: 1px solid rgba(167, 139, 250, 0.25); font-size: 11px; font-weight: 800; padding: 1px 7px; border-radius: 6px;">${internal.toFixed(1)} / ${regCfg.internalMax} Internal</span>
                 </div>
             </div>
             
@@ -26063,6 +26462,14 @@ function renderAllSubjectsTargetBreakdown() {
         `;
     });
 
+    if (cgpaPill) {
+        if (totalWeightedCreds > 0) {
+            cgpaPill.innerText = `Target Est. CGPA: ${(weightedPts / totalWeightedCreds).toFixed(2)}`;
+            cgpaPill.style.display = 'inline-block';
+        } else {
+            cgpaPill.style.display = 'none';
+        }
+    }
     container.innerHTML = rowsHtml;
 }
 
@@ -26096,9 +26503,30 @@ function addCgpaCourse() { addAnotherGpaCourse(); }
 function renderGradeCalculator() { renderHelperGradePredictor(); }
 function updateGradeCourse(i, f, v) { if (gradeCalcCourses[i]) gradeCalcCourses[i][f] = v; renderAllSubjectsTargetBreakdown(); }
 function removeGradeCourse(i) { if (gradeCalcCourses.length > 1) gradeCalcCourses.splice(i, 1); renderAllSubjectsTargetBreakdown(); }
-function addGradeCourse() { gradeCalcCourses.push({ title: 'New Course', code: 'THEORY', credits: 3.0, internal: 50, calculatedInternal: 50, tests: [], target: 'A' }); renderAllSubjectsTargetBreakdown(); }
+function addGradeCourse() {
+    const defInt = currentHelperRegulation === '2026' ? 40 : 50;
+    gradeCalcCourses.push({
+        title: 'New Course',
+        code: 'THEORY',
+        credits: 3.0,
+        internal: defInt,
+        calculatedInternal: defInt,
+        tests: [],
+        target: getHighestAchievableGrade(defInt, currentHelperRegulation)
+    });
+    renderHelperGradePredictor();
+}
 function setGradeTarget(i, g) { onBreakdownTargetChange(i, g); }
-function stepGradeInternal(i, d) { if (gradeCalcCourses[i]) { let c = parseFloat(gradeCalcCourses[i].internal) || 0; gradeCalcCourses[i].internal = Math.max(0, Math.min(60, parseFloat((c+d).toFixed(1)))); renderAllSubjectsTargetBreakdown(); if (selectedGpCourseIdx === i) onGpCourseSelected(i); } }
+function stepGradeInternal(i, d) {
+    if (gradeCalcCourses[i]) {
+        const regCfg = getRegulationCfg(currentHelperRegulation);
+        let c = parseFloat(gradeCalcCourses[i].internal) || 0;
+        gradeCalcCourses[i].internal = Math.max(0, Math.min(regCfg.internalMax, parseFloat((c + d).toFixed(1))));
+        gradeCalcCourses[i].target = getHighestAchievableGrade(gradeCalcCourses[i].internal, currentHelperRegulation);
+        renderAllSubjectsTargetBreakdown();
+        if (selectedGpCourseIdx === i) onGpCourseSelected(i);
+    }
+}
 function setGradeInternalVal(i, v) { if (gradeCalcCourses[i]) { gradeCalcCourses[i].internal = parseFloat(v); renderAllSubjectsTargetBreakdown(); if (selectedGpCourseIdx === i) onGpCourseSelected(i); } }
 
 function openAttendancePredictor() {
@@ -26479,11 +26907,11 @@ function predictDateRangeUI() {
                     <!-- Left Card: Plan your next result -->
                     <div class="hgpa-card">
                         <h2 style="font-size:22px; font-weight:800; color:var(--text-main, #ffffff); margin:0 0 4px 0;">Plan your next result</h2>
-                        <p style="font-size:13px; color:var(--text-sub, #a1a1aa); margin:0 0 20px 0;">60 internal + 40 external. The end-semester exam is out of 75.</p>
+                        <p id="gp-plan-sub" style="font-size:13px; color:var(--text-sub, #a1a1aa); margin:0 0 20px 0;">60 internal + 40 external. The end-semester exam is out of 75.</p>
 
                         <!-- Course selector dropdown -->
                         <div style="margin-bottom:14px;">
-                            <label style="font-size:13px; font-weight:700; color:#e4e4e7; display:block; margin-bottom:6px;">Select enrolled subject</label>
+                            <label style="font-size:13px; font-weight:700; color:var(--text-main, #e4e4e7); display:block; margin-bottom:6px;">Select enrolled subject</label>
                             <select id="gp-course-select" onchange="onGpCourseSelected(this.value)" class="hgpa-select">
                                 <!-- Populated dynamically -->
                             </select>
@@ -26491,24 +26919,28 @@ function predictDateRangeUI() {
 
                         <!-- Regulation dropdown -->
                         <div style="margin-bottom:14px;">
-                            <label style="font-size:13px; font-weight:700; color:#e4e4e7; display:block; margin-bottom:6px;">Regulation</label>
-                            <select id="gp-regulation-select" class="hgpa-select" style="cursor:default;">
-                                <option>2021 regulation - 60 internal, exam out of 75</option>
+                            <label style="font-size:13px; font-weight:700; color:var(--text-main, #e4e4e7); display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
+                                <span>Regulation</span>
+                                <span id="gp-reg-auto-badge" style="font-size:10px; font-weight:800; padding:2px 8px; border-radius:9999px; background:rgba(16,185,129,0.16); color:#34d399; border:1px solid rgba(16,185,129,0.32); display:none;">Auto-detected</span>
+                            </label>
+                            <select id="gp-regulation-select" onchange="onRegulationChange(this.value)" class="hgpa-select" style="cursor:pointer;">
+                                <option value="2021">2021 regulation - 60 internal, exam out of 75</option>
+                                <option value="2026">2026+ regulation - 50 internal, exam out of 100</option>
                             </select>
                         </div>
 
                         <!-- Internal Marks Input -->
                         <div style="margin-bottom:14px;">
-                            <label style="font-size:13px; font-weight:700; color:#e4e4e7; display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                            <label style="font-size:13px; font-weight:700; color:var(--text-main, #e4e4e7); display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
                                 <span>Internal marks</span>
-                                <span style="font-size:12px; font-weight:600; color:var(--text-sub, #a1a1aa);">out of 60</span>
+                                <span id="gp-internal-max-label" style="font-size:12px; font-weight:600; color:var(--text-sub, #a1a1aa);">out of 60</span>
                             </label>
                             <input type="number" id="gp-internal-input" placeholder="Enter your internal marks" step="0.5" min="0" max="60" oninput="onGpInternalInputChanged(this.value)" class="hgpa-input">
                         </div>
 
                         <!-- Target Grade Dropdown -->
                         <div style="margin-bottom:24px;">
-                            <label style="font-size:13px; font-weight:700; color:#e4e4e7; display:block; margin-bottom:6px;">Target grade</label>
+                            <label style="font-size:13px; font-weight:700; color:var(--text-main, #e4e4e7); display:block; margin-bottom:6px;">Target grade</label>
                             <select id="gp-target-select" onchange="calculateGradePredictorTarget()" class="hgpa-select">
                                 <option value="O">O (10 points • 91 threshold)</option>
                                 <option value="A+">A+ (9 points • 81 threshold)</option>
@@ -26549,8 +26981,11 @@ function predictDateRangeUI() {
                 <!-- Subject-Wise Target Breakdown Card -->
                 <div style="margin-bottom:34px;">
                     <div style="margin-bottom:12px;">
-                        <h3 style="font-size:18px; font-weight:800; color:var(--text-main, #ffffff); margin:0 0 4px 0;">All Subjects Target Breakdown</h3>
-                        <p style="font-size:13px; color:var(--text-sub, #a1a1aa); margin:0;">Separately auto-detected internals with required end-sem written exam marks (out of 75)</p>
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:4px;">
+                            <h3 style="font-size:18px; font-weight:800; color:var(--text-main, #ffffff); margin:0;">All Subjects Target Breakdown</h3>
+                            <span id="gp-projected-cgpa-pill" style="display:none; font-size:12px; font-weight:800; padding:4px 12px; border-radius:9999px; background:rgba(124,58,237,0.22); color:#c4b5fd; border:1px solid rgba(167,139,250,0.35);">Target Est. CGPA: --</span>
+                        </div>
+                        <p id="gp-breakdown-sub" style="font-size:13px; color:var(--text-sub, #a1a1aa); margin:0;">Separately auto-detected internals with required end-sem written exam marks (out of 75)</p>
                     </div>
                     <div id="hgpa-all-subjects-list">
                         <!-- Populated with all enrolled subjects -->
@@ -26603,15 +27038,15 @@ function predictDateRangeUI() {
                         <h3 style="font-size:18px; font-weight:800; color:var(--text-main, #ffffff); margin:0 0 4px 0; display:flex; align-items:center; gap:6px;">
                             <span style="color:#a78bfa;">✦</span> How the target is calculated
                         </h3>
-                        <p style="font-size:13px; color:var(--text-sub, #a1a1aa); margin:0;">2021 regulation: 60 internal + 40 external, with the end-semester exam written out of 75.</p>
+                        <p id="gp-formula-sub" style="font-size:13px; color:var(--text-sub, #a1a1aa); margin:0;">2021 regulation: 60 internal + 40 external, with the end-semester exam written out of 75.</p>
                     </div>
                     <div class="hgpa-card" style="padding:22px 24px;">
                         <div style="display:flex; align-items:center; gap:8px;">
                             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg>
                             <span style="font-weight:800; font-size:15px; color:var(--text-main, #ffffff);">Grade predictor</span>
                         </div>
-                        <div style="font-size:13px; color:var(--text-sub, #a1a1aa); margin-top:4px;">Targets requiring more than 75 external marks are shown as unreachable.</div>
-                        <div style="background:rgba(124, 58, 237, 0.12); border:1px solid rgba(167, 139, 250, 0.2); border-radius:12px; padding:16px 20px; margin-top:14px; font-family:'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace; font-size:13px; color:#c4b5fd; font-weight:600; overflow-x:auto;">
+                        <div id="gp-formula-desc" style="font-size:13px; color:var(--text-sub, #a1a1aa); margin-top:4px;">Targets requiring more than 75 external marks are shown as unreachable.</div>
+                        <div id="gp-formula-expr" style="background:rgba(124, 58, 237, 0.12); border:1px solid rgba(167, 139, 250, 0.2); border-radius:12px; padding:16px 20px; margin-top:14px; font-family:'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace; font-size:13px; color:#c4b5fd; font-weight:600; overflow-x:auto;">
                             External marks = max(0, (target threshold - internal marks) * 75 / 40)
                         </div>
                     </div>
@@ -26624,7 +27059,7 @@ function predictDateRangeUI() {
                     <!-- Left Card: Add your courses -->
                     <div class="hgpa-card">
                         <h2 style="font-size:22px; font-weight:800; color:var(--text-main, #ffffff); margin:0 0 4px 0;">Enrolled Courses & Credits</h2>
-                        <p style="font-size:13px; color:var(--text-sub, #a1a1aa); margin:0 0 20px 0;">Enter the credits and expected grades to calculate your CGPA.</p>
+                        <p id="cgpa-reg-note" style="font-size:13px; color:var(--text-sub, #a1a1aa); margin:0 0 20px 0;">Enter the credits and expected grades to calculate your CGPA.</p>
 
                         <!-- Course Rows List -->
                         <div id="hgpa-course-rows" style="margin-bottom:10px;">

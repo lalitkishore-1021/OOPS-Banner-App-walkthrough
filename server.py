@@ -399,72 +399,162 @@ def init_db():
 
 init_db()
 
+def _normalize_student_net_id(raw_net_id):
+    cid = clean_net_id(raw_net_id or '')
+    if re.match(r'^[a-z]1\d{4}$', cid):
+        cid = cid[0] + 'l' + cid[2:]
+    return cid
+
+
+def _compute_grade_point(percent):
+    if percent >= 91:
+        return 10.0
+    if percent >= 81:
+        return 9.0
+    if percent >= 71:
+        return 8.0
+    if percent >= 61:
+        return 7.0
+    if percent >= 56:
+        return 6.0
+    if percent >= 50:
+        return 5.0
+    return 0.0
+
+
+def _extract_subject_totals(sub):
+    """Extract (course_obtained, course_max) from tests list, regex string, or summary fields."""
+    if not isinstance(sub, dict):
+        return 0.0, 0.0
+
+    raw_tests = sub.get('tests')
+    test_items = []
+    if isinstance(raw_tests, list) and len(raw_tests) > 0:
+        for t in raw_tests:
+            if not isinstance(t, dict):
+                continue
+            t_name = str(t.get('test_name') or t.get('testName') or t.get('name') or 'Test').strip()
+            try:
+                max_v = float(t.get('max') if t.get('max') is not None else (t.get('total') or 0))
+                obt_v = float(
+                    t.get('obtained') if t.get('obtained') is not None
+                    else (t.get('got') if t.get('got') is not None else (t.get('scored') or 0))
+                )
+            except (TypeError, ValueError):
+                continue
+            if max_v > 0:
+                test_items.append((t_name, max_v, obt_v))
+
+    if not test_items:
+        perf_string = sub.get('Test Performance') or sub.get('performance') or sub.get('marks') or ""
+        if perf_string:
+            for t_name, max_str, obtained_str in re.findall(r'([^/]+)/([0-9.]+)\s*\|\s*([0-9.]+)', str(perf_string)):
+                try:
+                    max_v = float(max_str)
+                    obt_v = float(obtained_str)
+                    if max_v > 0:
+                        test_items.append((t_name.strip(), max_v, obt_v))
+                except ValueError:
+                    pass
+
+    if test_items:
+        comp_tests = [x for x in test_items if not re.match(r'^(internal|total|overall|aggregate)', x[0], re.I)]
+        active = comp_tests if comp_tests else test_items
+        course_max = sum(x[1] for x in active)
+        course_obtained = sum(x[2] for x in active)
+        return course_obtained, course_max
+
+    try:
+        tot_max = float(sub.get('totalMax') if sub.get('totalMax') is not None else (sub.get('max') or 0))
+        tot_got = float(sub.get('totalScored') if sub.get('totalScored') is not None else (sub.get('obtained') or 0))
+        if tot_max > 0:
+            return tot_got, tot_max
+    except (TypeError, ValueError):
+        pass
+
+    return 0.0, 0.0
+
+
 def save_student_to_db(net_id, name, register_no, att_data, marks_data, is_mock=False):
     try:
-        # Calculate Attendance
-        total_att = 0; total_cls = 0
+        clean_id = _normalize_student_net_id(net_id)
+        if not clean_id:
+            return
+
+        safe_name = str(name or clean_id.upper() or 'Student').strip()
+        if not safe_name:
+            safe_name = clean_id.upper()
+        safe_reg = str(register_no or clean_id.upper()).strip().upper() or clean_id.upper()
+
+        # Calculate Attendance across all subjects (supports portal, cw_scraper, and academia formats)
+        total_att = 0.0
+        total_cls = 0.0
         for sub in (att_data or []):
+            if not isinstance(sub, dict):
+                continue
             try:
-                # Handle cw_scraper format (conducted, absent, attended = pct)
                 if 'conducted' in sub:
                     tot_val = float(sub.get('conducted', 0) or 0)
-                    abs_val = float(sub.get('absent', 0) or 0)
-                    att_val = tot_val - abs_val
+                    if sub.get('present') is not None:
+                        att_val = float(sub.get('present') or 0)
+                    else:
+                        abs_val = float(sub.get('absent', 0) or 0)
+                        att_val = max(0.0, tot_val - abs_val)
                 else:
-                    att_val = float(sub.get('attended', 0) or 0)
+                    att_val = float(sub.get('present') if sub.get('present') is not None else (sub.get('attended', 0) or 0))
                     tot_val = float(sub.get('total', 0) or 0)
-                
-                total_att += int(att_val)
-                total_cls += int(tot_val)
-            except: continue
-        overall_att = round((total_att / total_cls) * 100, 1) if total_cls > 0 else 0.0
 
-        # Calculate Est CGPA (Mimicking Frontend Logic EXACTLY)
-        total_grade_points = 0
-        total_credits = 0
-        for sub in (marks_data or []):
-            try:
-                perf_string = sub.get('Test Performance') or sub.get('performance') or sub.get('marks') or ""
-                
-                matches = re.findall(r'([^/]+)/([0-9.]+)\s*\|\s*([0-9.]+)', perf_string)
-                
-                course_max = 0
-                course_obtained = 0
-                for test_name, max_str, obtained_str in matches:
-                    try:
-                        course_max += float(max_str)
-                        course_obtained += float(obtained_str)
-                    except ValueError:
-                        pass
-                
-                if course_max > 0:
-                    percent = (course_obtained / course_max) * 100
-                    gp = 0
-                    if percent >= 90: gp = 10
-                    elif percent >= 80: gp = 9
-                    elif percent >= 70: gp = 8
-                    elif percent >= 60: gp = 7
-                    elif percent >= 50: gp = 6
-                    elif percent >= 40: gp = 5
-                    
-                    total_grade_points += (gp * 3)
-                    total_credits += 3
-            except Exception as e:
+                if tot_val > 0:
+                    total_att += att_val
+                    total_cls += tot_val
+            except Exception:
                 continue
-                
-        cgpa = round((total_grade_points / total_credits), 2) if total_credits > 0 else 0.0
+        has_valid_att = total_cls > 0
+        overall_att = round((total_att / total_cls) * 100, 1) if has_valid_att else 0.0
+
+        # Calculate Est CGPA using actual credits & unified grading thresholds (2021 + 2026+ safe)
+        total_grade_points = 0.0
+        total_credits = 0.0
+        for sub in (marks_data or []):
+            if not isinstance(sub, dict):
+                continue
+            try:
+                course_obtained, course_max = _extract_subject_totals(sub)
+                if course_max > 0:
+                    raw_cred = sub.get('credit') if sub.get('credit') is not None else sub.get('credits')
+                    try:
+                        course_credits = float(raw_cred) if raw_cred is not None else 3.0
+                    except (TypeError, ValueError):
+                        course_credits = 3.0
+                    if course_credits <= 0:
+                        continue
+                    percent = (course_obtained / course_max) * 100.0
+                    gp = _compute_grade_point(percent)
+                    total_grade_points += (gp * course_credits)
+                    total_credits += course_credits
+            except Exception:
+                continue
+
+        has_valid_marks = total_credits > 0
+        cgpa = round((total_grade_points / total_credits), 2) if has_valid_marks else 0.0
+        now_iso = datetime.utcnow().isoformat()
 
         conn = get_db()
         cur = conn.cursor()
-        if is_mock:
-            update_att = "overall_attendance=COALESCE(students.overall_attendance, EXCLUDED.overall_attendance)"
-            update_cgpa = "est_cgpa=COALESCE(students.est_cgpa, EXCLUDED.est_cgpa)"
-            update_att_lite = "overall_attendance=COALESCE(students.overall_attendance, excluded.overall_attendance)"
-            update_cgpa_lite = "est_cgpa=COALESCE(students.est_cgpa, excluded.est_cgpa)"
+
+        # Preserve previously synced valid scores if a partial sync happens to omit attendance or marks
+        if is_mock or not has_valid_att:
+            update_att = "overall_attendance=CASE WHEN COALESCE(students.overall_attendance, 0) > 0 THEN students.overall_attendance ELSE EXCLUDED.overall_attendance END"
+            update_att_lite = "overall_attendance=CASE WHEN COALESCE(students.overall_attendance, 0) > 0 THEN students.overall_attendance ELSE excluded.overall_attendance END"
         else:
             update_att = "overall_attendance=EXCLUDED.overall_attendance"
-            update_cgpa = "est_cgpa=EXCLUDED.est_cgpa"
             update_att_lite = "overall_attendance=excluded.overall_attendance"
+
+        if is_mock or not has_valid_marks:
+            update_cgpa = "est_cgpa=CASE WHEN COALESCE(students.est_cgpa, 0) > 0 THEN students.est_cgpa ELSE EXCLUDED.est_cgpa END"
+            update_cgpa_lite = "est_cgpa=CASE WHEN COALESCE(students.est_cgpa, 0) > 0 THEN students.est_cgpa ELSE excluded.est_cgpa END"
+        else:
+            update_cgpa = "est_cgpa=EXCLUDED.est_cgpa"
             update_cgpa_lite = "est_cgpa=excluded.est_cgpa"
 
         if DATABASE_URL:
@@ -472,19 +562,39 @@ def save_student_to_db(net_id, name, register_no, att_data, marks_data, is_mock=
                 INSERT INTO students (net_id, name, register_no, overall_attendance, est_cgpa, synced_at, created_at, last_opened_at)
                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT(net_id) DO UPDATE SET
-                    name=EXCLUDED.name, register_no=EXCLUDED.register_no,
+                    name=CASE
+                        WHEN upper(EXCLUDED.name) != upper(EXCLUDED.net_id) AND lower(EXCLUDED.name) != 'student' AND lower(EXCLUDED.name) NOT LIKE '%%offline%%'
+                            THEN EXCLUDED.name
+                        WHEN COALESCE(students.name, '') = '' THEN EXCLUDED.name
+                        ELSE students.name
+                    END,
+                    register_no=CASE
+                        WHEN upper(COALESCE(EXCLUDED.register_no, '')) LIKE 'RA%%' OR COALESCE(students.register_no, '') = ''
+                            THEN EXCLUDED.register_no
+                        ELSE students.register_no
+                    END,
                     {update_att}, {update_cgpa},
                     synced_at=EXCLUDED.synced_at
-            ''', (net_id.lower(), name, register_no.upper(), overall_att, cgpa, datetime.utcnow().isoformat(), datetime.utcnow().isoformat(), datetime.utcnow().isoformat()))
+            ''', (clean_id, safe_name, safe_reg, overall_att, cgpa, now_iso, now_iso, now_iso))
         else:
             cur.execute(f'''
                 INSERT INTO students (net_id, name, register_no, overall_attendance, est_cgpa, synced_at, created_at, last_opened_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(net_id) DO UPDATE SET
-                    name=excluded.name, register_no=excluded.register_no,
+                    name=CASE
+                        WHEN upper(excluded.name) != upper(excluded.net_id) AND lower(excluded.name) != 'student' AND lower(excluded.name) NOT LIKE '%offline%'
+                            THEN excluded.name
+                        WHEN COALESCE(students.name, '') = '' THEN excluded.name
+                        ELSE students.name
+                    END,
+                    register_no=CASE
+                        WHEN upper(COALESCE(excluded.register_no, '')) LIKE 'RA%' OR COALESCE(students.register_no, '') = ''
+                            THEN excluded.register_no
+                        ELSE students.register_no
+                    END,
                     {update_att_lite}, {update_cgpa_lite},
                     synced_at=excluded.synced_at
-            ''', (net_id.lower(), name, register_no.upper(), overall_att, cgpa, datetime.utcnow().isoformat(), datetime.utcnow().isoformat(), datetime.utcnow().isoformat()))
+            ''', (clean_id, safe_name, safe_reg, overall_att, cgpa, now_iso, now_iso, now_iso))
         conn.commit()
         cur.close()
         conn.close()
@@ -984,10 +1094,10 @@ def start_session():
                 save_cached_timetable_for_student(net_id, curr_tt)
 
             if result.get('success'):
-                save_prof = result.get('profile', {})
-                register_no = save_prof.get('reg_no', save_prof.get('regNo', net_id.upper()))
-                name = save_prof.get('name', net_id.upper())
-                if 'offline' not in name.lower() and name.lower() != 'student':
+                save_prof = result.get('profile') or {}
+                register_no = (save_prof.get('reg_no') or save_prof.get('regNo') or net_id.upper()).strip()
+                name = (save_prof.get('name') or net_id.upper()).strip()
+                if 'offline' not in name.lower():
                     save_student_to_db(net_id, name, register_no, result.get('data', []), result.get('marks', []), is_mock=result.get('is_mock_attendance', False))
                 print(
                     f"[{net_id}] [LOGIN SUCCESS] name={name!r} reg={register_no} att={len(merged_att)} marks={len(merged_marks)} courses={len(merged_courses)} tt={tt_classes_count}",
@@ -1092,11 +1202,23 @@ def portal_sync():
                         m_item['credit'] = c_cred
 
         prof = p_res.get('profile') or {}
-        save_name = prof.get('name') or net_id.upper()
-        save_reg = prof.get('reg_no') or net_id.upper()
+        save_name = (prof.get('name') or '').strip()
+        save_reg = (prof.get('reg_no') or prof.get('regNo') or '').strip()
+        if not save_name or 'offline' in save_name.lower() or save_name.lower() == 'student':
+            cached_prof = get_cached_student_profile(net_id)
+            if cached_prof:
+                save_name = cached_prof.get('name') or net_id.upper()
+                if not save_reg:
+                    save_reg = cached_prof.get('reg_no') or net_id.upper()
+            else:
+                save_name = net_id.upper()
+        if not save_reg:
+            save_reg = net_id.upper()
         if not prof.get('regNo'):
             prof['regNo'] = save_reg
-        if 'offline' not in save_name.lower() and save_name.lower() != 'student':
+        if not prof.get('name'):
+            prof['name'] = save_name
+        if 'offline' not in save_name.lower():
             save_student_to_db(net_id, save_name, save_reg, att, marks, is_mock=False)
         record_login_status(net_id, 'portal', 'Success')
         print(f"[{net_id}] [PORTAL_SYNC SUCCESS] name={save_name!r} att={len(att)} marks={len(marks)}", flush=True)
@@ -1150,35 +1272,69 @@ def debug_sync():
 
 @app.route('/api/save_student', methods=['POST'])
 def save_student():
-    d = request.json
+    d = request.json or {}
     try:
+        clean_id = _normalize_student_net_id(d.get('net_id', ''))
+        if not clean_id:
+            return jsonify({'success': False, 'error': 'Missing net_id'}), 400
+        safe_name = str(d.get('name') or clean_id.upper() or 'Student').strip() or clean_id.upper()
+        safe_reg = str(d.get('register_no') or d.get('reg_no') or d.get('regNo') or clean_id.upper()).strip().upper() or clean_id.upper()
+        try:
+            att_val = round(max(0.0, min(100.0, float(d.get('attendance', 0) or 0))), 1)
+        except (TypeError, ValueError):
+            att_val = 0.0
+        try:
+            cgpa_val = round(max(0.0, min(10.0, float(d.get('cgpa', 0) or 0))), 2)
+        except (TypeError, ValueError):
+            cgpa_val = 0.0
+        now_iso = datetime.utcnow().isoformat()
+
         conn = get_db()
+        cur = conn.cursor()
         if DATABASE_URL:
-            with conn.cursor() as cur:
-                cur.execute('''
-                    INSERT INTO students (net_id, name, overall_attendance, est_cgpa, synced_at)
-                    VALUES (%s, %s, %s, %s, %s)
-                    ON CONFLICT(net_id) DO UPDATE SET
-                        name=EXCLUDED.name,
-                        overall_attendance=EXCLUDED.overall_attendance,
-                        est_cgpa=EXCLUDED.est_cgpa,
-                        synced_at=EXCLUDED.synced_at
-                ''', (d.get('net_id','').lower(), d.get('name','Student'),
-                      float(d.get('attendance', 0)), float(d.get('cgpa', 0)),
-                      datetime.utcnow().isoformat()))
-        else:
-            conn.execute('''
-                INSERT INTO students (net_id, name, overall_attendance, est_cgpa, synced_at)
-                VALUES (?, ?, ?, ?, ?)
+            cur.execute('''
+                INSERT INTO students (net_id, name, register_no, overall_attendance, est_cgpa, synced_at, created_at, last_opened_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT(net_id) DO UPDATE SET
-                    name=excluded.name,
-                    overall_attendance=excluded.overall_attendance,
-                    est_cgpa=excluded.est_cgpa,
-                    synced_at=excluded.synced_at
-            ''', (d.get('net_id','').lower(), d.get('name','Student'),
-                  float(d.get('attendance', 0)), float(d.get('cgpa', 0)),
-                  datetime.utcnow().isoformat()))
+                    name=CASE
+                        WHEN upper(EXCLUDED.name) != upper(EXCLUDED.net_id) AND lower(EXCLUDED.name) != 'student' AND lower(EXCLUDED.name) NOT LIKE '%%offline%%'
+                            THEN EXCLUDED.name
+                        WHEN COALESCE(students.name, '') = '' THEN EXCLUDED.name
+                        ELSE students.name
+                    END,
+                    register_no=CASE
+                        WHEN upper(COALESCE(EXCLUDED.register_no, '')) LIKE 'RA%%' OR COALESCE(students.register_no, '') = ''
+                            THEN EXCLUDED.register_no
+                        ELSE students.register_no
+                    END,
+                    overall_attendance=CASE WHEN EXCLUDED.overall_attendance > 0 THEN EXCLUDED.overall_attendance ELSE COALESCE(students.overall_attendance, 0) END,
+                    est_cgpa=CASE WHEN EXCLUDED.est_cgpa > 0 THEN EXCLUDED.est_cgpa ELSE COALESCE(students.est_cgpa, 0) END,
+                    synced_at=EXCLUDED.synced_at,
+                    last_opened_at=EXCLUDED.last_opened_at
+            ''', (clean_id, safe_name, safe_reg, att_val, cgpa_val, now_iso, now_iso, now_iso))
+        else:
+            cur.execute('''
+                INSERT INTO students (net_id, name, register_no, overall_attendance, est_cgpa, synced_at, created_at, last_opened_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(net_id) DO UPDATE SET
+                    name=CASE
+                        WHEN upper(excluded.name) != upper(excluded.net_id) AND lower(excluded.name) != 'student' AND lower(excluded.name) NOT LIKE '%offline%'
+                            THEN excluded.name
+                        WHEN COALESCE(students.name, '') = '' THEN excluded.name
+                        ELSE students.name
+                    END,
+                    register_no=CASE
+                        WHEN upper(COALESCE(excluded.register_no, '')) LIKE 'RA%' OR COALESCE(students.register_no, '') = ''
+                            THEN excluded.register_no
+                        ELSE students.register_no
+                    END,
+                    overall_attendance=CASE WHEN excluded.overall_attendance > 0 THEN excluded.overall_attendance ELSE COALESCE(students.overall_attendance, 0) END,
+                    est_cgpa=CASE WHEN excluded.est_cgpa > 0 THEN excluded.est_cgpa ELSE COALESCE(students.est_cgpa, 0) END,
+                    synced_at=excluded.synced_at,
+                    last_opened_at=excluded.last_opened_at
+            ''', (clean_id, safe_name, safe_reg, att_val, cgpa_val, now_iso, now_iso, now_iso))
         conn.commit()
+        cur.close()
         conn.close()
         return jsonify({'success': True})
     except Exception as e:
@@ -1187,25 +1343,37 @@ def save_student():
 @app.route('/api/leaderboard/attendance', methods=['GET'])
 def leaderboard_attendance():
     conn = get_db()
+    query = '''
+        SELECT name, net_id, register_no, COALESCE(overall_attendance, 0) AS overall_attendance
+        FROM students
+        WHERE synced_at IS NOT NULL OR COALESCE(overall_attendance, 0) > 0
+        ORDER BY COALESCE(overall_attendance, 0) DESC, synced_at DESC
+    '''
     if DATABASE_URL:
         # Use RealDictCursor style for Postgres
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-            cur.execute('SELECT name, net_id, register_no, overall_attendance FROM students ORDER BY overall_attendance DESC')
+            cur.execute(query)
             rows = cur.fetchall()
     else:
-        rows = [dict(r) for r in conn.execute('SELECT name, net_id, register_no, overall_attendance FROM students ORDER BY overall_attendance DESC').fetchall()]
+        rows = [dict(r) for r in conn.execute(query).fetchall()]
     conn.close()
     return jsonify(list(rows))
 
 @app.route('/api/leaderboard/marks', methods=['GET'])
 def leaderboard_marks():
     conn = get_db()
+    query = '''
+        SELECT name, net_id, register_no, COALESCE(est_cgpa, 0) AS est_cgpa
+        FROM students
+        WHERE synced_at IS NOT NULL OR COALESCE(est_cgpa, 0) > 0
+        ORDER BY COALESCE(est_cgpa, 0) DESC, synced_at DESC
+    '''
     if DATABASE_URL:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-            cur.execute('SELECT name, net_id, register_no, est_cgpa FROM students ORDER BY est_cgpa DESC')
+            cur.execute(query)
             rows = cur.fetchall()
     else:
-        rows = [dict(r) for r in conn.execute('SELECT name, net_id, register_no, est_cgpa FROM students ORDER BY est_cgpa DESC').fetchall()]
+        rows = [dict(r) for r in conn.execute(query).fetchall()]
     conn.close()
     return jsonify(list(rows))
 
