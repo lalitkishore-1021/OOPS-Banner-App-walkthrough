@@ -475,6 +475,31 @@ def _extract_subject_totals(sub):
     return 0.0, 0.0
 
 
+def _resolve_server_course_credits(sub):
+    """Resolve official numeric credit on sub, falling back to SRM heuristics only when absent."""
+    if not isinstance(sub, dict):
+        return 3.0
+    raw_cred = sub.get('credit') if sub.get('credit') is not None else sub.get('credits')
+    if raw_cred is not None and raw_cred != '':
+        try:
+            parsed = float(raw_cred)
+            if parsed >= 0:
+                return parsed
+        except (TypeError, ValueError):
+            pass
+    code = re.sub(r'[^A-Z0-9]', '', str(sub.get('courseCode') or sub.get('code') or sub.get('course_code') or '').upper())
+    title = str(sub.get('courseTitle') or sub.get('title') or sub.get('name') or '').upper()
+    if code == '21LEM201T' or 'PROFESSIONAL ETHICS' in title:
+        return 0.0
+    if code.endswith('J') or 'MAB' in code or 'MATHEMATICS' in title or 'CALCULUS' in title:
+        return 4.0
+    if code.endswith('P') or 'PRACTICAL' in title:
+        return 2.0
+    if code.endswith('L') or 'LAB' in title:
+        return 1.5
+    return 3.0
+
+
 def save_student_to_db(net_id, name, register_no, att_data, marks_data, is_mock=False):
     try:
         clean_id = _normalize_student_net_id(net_id)
@@ -521,11 +546,7 @@ def save_student_to_db(net_id, name, register_no, att_data, marks_data, is_mock=
             try:
                 course_obtained, course_max = _extract_subject_totals(sub)
                 if course_max > 0:
-                    raw_cred = sub.get('credit') if sub.get('credit') is not None else sub.get('credits')
-                    try:
-                        course_credits = float(raw_cred) if raw_cred is not None else 3.0
-                    except (TypeError, ValueError):
-                        course_credits = 3.0
+                    course_credits = _resolve_server_course_credits(sub)
                     if course_credits <= 0:
                         continue
                     percent = (course_obtained / course_max) * 100.0
@@ -1016,16 +1037,19 @@ def start_session():
                         if v and (not merged_profile.get(k) or k in ('fa_name', 'fa_email', 'fa_phone', 'aa_name', 'aa_email', 'aa_phone', 'section', 'batch', 'department')):
                             merged_profile[k] = v
 
-            # Cross-enrich Portal attendance & marks with Academia course metadata (credits, category, faculty, slot, room)
+            # Cross-enrich Portal attendance & marks with official course metadata (credits, category, faculty, slot, room)
             if merged_courses:
                 course_by_code = {}
                 for c in merged_courses:
-                    code_key = (c.get('code') or c.get('courseCode') or c.get('course_code') or '').strip().upper()
-                    if code_key:
-                        course_by_code[code_key] = c
+                    raw_ck = (c.get('code') or c.get('courseCode') or c.get('course_code') or '').strip().upper()
+                    norm_ck = re.sub(r'[^A-Z0-9]', '', raw_ck)
+                    if raw_ck:
+                        course_by_code[raw_ck] = c
+                    if norm_ck:
+                        course_by_code[norm_ck] = c
                 for item in merged_att:
-                    ck = (item.get('courseCode') or item.get('code') or item.get('course_code') or '').strip().upper()
-                    mc = course_by_code.get(ck)
+                    raw_ik = (item.get('courseCode') or item.get('code') or item.get('course_code') or '').strip().upper()
+                    mc = course_by_code.get(raw_ik) or course_by_code.get(re.sub(r'[^A-Z0-9]', '', raw_ik))
                     if mc:
                         c_cred = mc.get('credit') if mc.get('credit') is not None else mc.get('credits')
                         if c_cred is not None:
@@ -1042,8 +1066,8 @@ def start_session():
                         if c_rm and not item.get('room'):
                             item['room'] = c_rm
                 for m_item in merged_marks:
-                    ck = (m_item.get('courseCode') or m_item.get('code') or m_item.get('course_code') or '').strip().upper()
-                    mc = course_by_code.get(ck)
+                    raw_mk = (m_item.get('courseCode') or m_item.get('code') or m_item.get('course_code') or '').strip().upper()
+                    mc = course_by_code.get(raw_mk) or course_by_code.get(re.sub(r'[^A-Z0-9]', '', raw_mk))
                     if mc:
                         c_cred = mc.get('credit') if mc.get('credit') is not None else mc.get('credits')
                         if c_cred is not None:
@@ -1171,16 +1195,21 @@ def portal_sync():
         att = p_res.get('data', [])
         marks = p_res.get('marks', [])
 
-        courses = client_courses or p_res.get('courses') or _STUDENT_COURSES_CACHE.get(net_id) or []
+        if p_res.get('courses'):
+            _STUDENT_COURSES_CACHE[net_id] = p_res.get('courses')
+        courses = p_res.get('courses') or client_courses or _STUDENT_COURSES_CACHE.get(net_id) or []
         if courses:
             course_by_code = {}
             for c in courses:
-                code_key = (c.get('code') or c.get('courseCode') or c.get('course_code') or '').strip().upper()
-                if code_key:
-                    course_by_code[code_key] = c
+                raw_ck = (c.get('code') or c.get('courseCode') or c.get('course_code') or '').strip().upper()
+                norm_ck = re.sub(r'[^A-Z0-9]', '', raw_ck)
+                if raw_ck:
+                    course_by_code[raw_ck] = c
+                if norm_ck:
+                    course_by_code[norm_ck] = c
             for item in att:
-                ck = (item.get('courseCode') or item.get('code') or item.get('course_code') or '').strip().upper()
-                mc = course_by_code.get(ck)
+                raw_ik = (item.get('courseCode') or item.get('code') or item.get('course_code') or '').strip().upper()
+                mc = course_by_code.get(raw_ik) or course_by_code.get(re.sub(r'[^A-Z0-9]', '', raw_ik))
                 if mc:
                     c_cred = mc.get('credit') if mc.get('credit') is not None else mc.get('credits')
                     if c_cred is not None:
@@ -1193,8 +1222,8 @@ def portal_sync():
                     if c_rm and not item.get('room'):
                         item['room'] = c_rm
             for m_item in marks:
-                ck = (m_item.get('courseCode') or m_item.get('code') or m_item.get('course_code') or '').strip().upper()
-                mc = course_by_code.get(ck)
+                raw_mk = (m_item.get('courseCode') or m_item.get('code') or m_item.get('course_code') or '').strip().upper()
+                mc = course_by_code.get(raw_mk) or course_by_code.get(re.sub(r'[^A-Z0-9]', '', raw_mk))
                 if mc:
                     c_cred = mc.get('credit') if mc.get('credit') is not None else mc.get('credits')
                     if c_cred is not None:

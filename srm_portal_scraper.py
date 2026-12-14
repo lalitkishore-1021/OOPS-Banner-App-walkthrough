@@ -601,23 +601,55 @@ def _parse_portal_timetable_and_courses(html_content: Optional[str]) -> Tuple[Di
 
     for table in soup.find_all("table"):
         headers = [th.get_text(" ", strip=True).lower() for th in table.find_all("th")]
-        if any("course code" in h for h in headers) and any("faculty" in h for h in headers):
+        if not headers:
+            first_tr = table.find("tr")
+            if first_tr:
+                headers = [c.get_text(" ", strip=True).lower() for c in first_tr.find_all(["th", "td"])]
+        if any("course code" in h or h == "code" for h in headers) and any("faculty" in h for h in headers):
+            def _find_col(preds, default_idx):
+                for idx_h, h in enumerate(headers):
+                    if preds(h):
+                        return idx_h
+                return default_idx
+
+            code_idx = _find_col(lambda h: "course code" in h or h == "code", 0)
+            name_idx = _find_col(lambda h: "course title" in h or "course name" in h or "title" in h or "subject" in h, 1)
+            credit_idx = _find_col(lambda h: "credit" in h or h in ("cr", "c", "l-t-p-c"), 2)
+            slot_idx = _find_col(lambda h: "slot" in h, 3)
+            faculty_idx = _find_col(lambda h: "faculty" in h, 4)
+            bldg_idx = _find_col(lambda h: "building" in h or "block" in h, 5)
+            room_idx = _find_col(lambda h: "room" in h, 7)
+
             for row in table.find_all("tr"):
                 cols = [td.get_text(" ", strip=True) for td in row.find_all("td")]
-                if len(cols) >= 5:
-                    c_code = cols[0].strip()
-                    c_name = cols[1].strip()
-                    c_credits_str = cols[2].strip()
-                    c_slot = cols[3].strip()
-                    c_faculty = cols[4].strip()
-                    building = cols[5].strip() if len(cols) > 5 else ""
-                    raw_room = cols[7].strip() if len(cols) > 7 else ""
+                if len(cols) >= 5 and max(code_idx, name_idx) < len(cols):
+                    c_code = cols[code_idx].strip().upper()
+                    if not re.match(r"^[A-Z0-9-]{4,16}$", c_code) or not any(ch.isalpha() for ch in c_code):
+                        continue
+                    c_name = cols[name_idx].strip()
+                    c_credits_str = cols[credit_idx].strip() if credit_idx < len(cols) else ""
+                    c_slot = cols[slot_idx].strip() if slot_idx < len(cols) else ""
+                    c_faculty = cols[faculty_idx].strip() if faculty_idx < len(cols) else ""
+                    building = cols[bldg_idx].strip() if bldg_idx < len(cols) else ""
+                    raw_room = cols[room_idx].strip() if room_idx < len(cols) else ""
 
-                    try:
-                        c_credit = float(c_credits_str)
+                    c_credit = None
+                    if c_credits_str:
+                        try:
+                            c_credit = float(c_credits_str)
+                        except ValueError:
+                            # Handle formats like "3-0-0-3" or "4.0 Credits"
+                            ltpc_m = re.match(r"^\d+(?:\.\d+)?\s*[-/]\s*\d+(?:\.\d+)?\s*[-/]\s*\d+(?:\.\d+)?\s*[-/]\s*(\d+(?:\.\d+)?)$", c_credits_str)
+                            num_m = ltpc_m or re.search(r"(\d+(?:\.\d+)?)", c_credits_str)
+                            if num_m:
+                                try:
+                                    c_credit = float(num_m.group(1))
+                                except ValueError:
+                                    c_credit = None
+                    if c_credit is not None and c_credit >= 0:
                         if c_credit.is_integer():
                             c_credit = int(c_credit)
-                    except Exception:
+                    else:
                         c_credit = get_course_credit(c_code, c_name)
 
                     clean_room = re.split(r"[,/]|(?:\s+(?:Drafting|Lab|Room|Hall))", raw_room, flags=re.I)[0].strip() if raw_room else ""
@@ -661,7 +693,7 @@ def _parse_portal_timetable_and_courses(html_content: Optional[str]) -> Tuple[Di
             continue
 
         # Check if this grid contains course codes
-        sample_vals = [v.strip() for r in day_rows.values() for v in r if v.strip() and v.strip() not in ("-", "--")]
+        sample_vals = [v.strip().upper() for r in day_rows.values() for v in r if v.strip() and v.strip() not in ("-", "--")]
         if not any(v in courses_map for v in sample_vals):
             continue
 
@@ -669,7 +701,7 @@ def _parse_portal_timetable_and_courses(html_content: Optional[str]) -> Tuple[Di
             for idx, raw_code in enumerate(cell_codes):
                 if idx >= len(SRM_PERIOD_TIMES):
                     break
-                code = raw_code.strip()
+                code = raw_code.strip().upper()
                 if not code or code in ("-", "--"):
                     continue
                 pt = SRM_PERIOD_TIMES[idx]
@@ -716,7 +748,14 @@ def _parse_portal_attendance(html_content: Optional[str], courses_list: List[Dic
         return att_list
 
     soup = BeautifulSoup(html_content, "html.parser")
-    course_lookup = {c["code"]: c for c in courses_list if c.get("code")}
+    course_lookup = {}
+    for c in (courses_list or []):
+        raw_c = str(c.get("code") or c.get("courseCode") or "").strip().upper()
+        norm_c = re.sub(r"[^A-Z0-9]", "", raw_c)
+        if raw_c:
+            course_lookup[raw_c] = c
+        if norm_c:
+            course_lookup[norm_c] = c
 
     for row in soup.find_all("tr"):
         cells = [c.get_text(" ", strip=True) for c in row.find_all(["td", "th"])]
@@ -734,7 +773,7 @@ def _parse_portal_attendance(html_content: Optional[str], courses_list: List[Dic
             continue
 
         title = cells[1].strip()
-        c_meta = course_lookup.get(code, {})
+        c_meta = course_lookup.get(code) or course_lookup.get(re.sub(r"[^A-Z0-9]", "", code)) or {}
         credit = get_course_credit(code, title, courses_list)
         safe_margin, classes_needed, status_badge = calculate_bunk_margin_and_needed(percent, conducted, absent)
 
@@ -1016,7 +1055,7 @@ def fetch_portal_data(username: str, password: str, courses_list: Optional[List[
         return {"success": False, "error": last_fail_msg, "reason": last_reason, "attempts": attempts_history}
 
     timetable, parsed_courses = _parse_portal_timetable_and_courses(tt_html)
-    courses_to_use = courses_list or parsed_courses or []
+    courses_to_use = parsed_courses or courses_list or []
     att_list = _parse_portal_attendance(att_html, courses_to_use)
     marks_list = _build_portal_marks(raw_mark_subjects, courses_to_use)
     profile = _parse_portal_profile(prof_html, netid)

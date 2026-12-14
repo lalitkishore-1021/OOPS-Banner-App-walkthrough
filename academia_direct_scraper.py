@@ -212,48 +212,86 @@ def calculate_bunk_margin_and_needed(pct: float, conducted: int, absent: int) ->
         return 0, needed, "cooked"
 
 def get_course_credit(code: str, title: str, registered_courses: List[Dict[str, Any]] = None) -> float:
-    """Accurately calculates or matches SRM course credits with Ratio-D parity"""
+    """Resolve official scraped course credits first, falling back to SRM heuristics only when unavailable."""
     clean_code = (code or '').upper().strip()
     clean_title = (title or '').upper().strip()
+    base_c = re.sub(r'[^A-Z0-9]', '', clean_code)
 
-    # 1. Standard SRM 2021 Regulation Course Credit Overrides (Ratio-D parity)
-    if clean_code.endswith('J'):
-        return 4.0
-    if clean_code == '21CSC203P' or 'ADVANCED PROGRAMMING' in clean_title:
-        return 4.0
-    if clean_code == '21CSS201T' or 'ORGANIZATION AND ARCHITECTURE' in clean_title:
-        return 4.0
-    if clean_code == '21LEM201T' or 'PROFESSIONAL ETHICS' in clean_title:
+    # Explicit non-credit audit course in 2021 Regulation where scrapers often omit numeric 0
+    if base_c == '21LEM201T':
         return 0.0
-    if clean_code == '21LEM202T' or 'UNIVERSAL HUMAN VALUES' in clean_title or 'UHV' in clean_title:
+
+    # 1. Prefer official credits from scraped Student Portal / Academia registered courses (critical for 2026+ regulation!)
+    if registered_courses:
+        norm_title = re.sub(r'\s+', ' ', clean_title).strip()
+
+        def _extract_rc_cred(rc_obj):
+            cred_val = rc_obj.get('credit') if rc_obj.get('credit') is not None else rc_obj.get('credits')
+            if cred_val is None or cred_val == '':
+                return None
+            try:
+                parsed = float(cred_val)
+                return parsed if parsed >= 0 else None
+            except (TypeError, ValueError):
+                return None
+
+        # Pass A: Exact normalized course code match
+        if base_c:
+            for rc in registered_courses:
+                if not isinstance(rc, dict):
+                    continue
+                rc_code = re.sub(r'[^A-Z0-9]', '', str(rc.get('code', rc.get('courseCode', rc.get('course_code', '')))).upper())
+                if rc_code and rc_code == base_c:
+                    c_val = _extract_rc_cred(rc)
+                    if c_val is not None:
+                        return c_val
+
+        # Pass B: Exact normalized course title match
+        if norm_title:
+            for rc in registered_courses:
+                if not isinstance(rc, dict):
+                    continue
+                rc_title = re.sub(r'\s+', ' ', str(rc.get('title', rc.get('courseTitle', rc.get('course_title', '')))).upper()).strip()
+                if rc_title and rc_title == norm_title:
+                    c_val = _extract_rc_cred(rc)
+                    if c_val is not None:
+                        return c_val
+
+        # Pass C: Unambiguous full-code prefix or long-title containment (avoid [:8] prefix collisions on 10-char 26CSE1001T codes)
+        for rc in registered_courses:
+            if not isinstance(rc, dict):
+                continue
+            rc_code = re.sub(r'[^A-Z0-9]', '', str(rc.get('code', rc.get('courseCode', rc.get('course_code', '')))).upper())
+            if rc_code and base_c and len(rc_code) >= 6 and len(base_c) >= 6 and (rc_code.startswith(base_c) or base_c.startswith(rc_code)):
+                c_val = _extract_rc_cred(rc)
+                if c_val is not None:
+                    return c_val
+            rc_title = re.sub(r'\s+', ' ', str(rc.get('title', rc.get('courseTitle', rc.get('course_title', '')))).upper()).strip()
+            if rc_title and norm_title and len(rc_title) >= 8 and len(norm_title) >= 8 and (rc_title in norm_title or norm_title in rc_title):
+                c_val = _extract_rc_cred(rc)
+                if c_val is not None:
+                    return c_val
+
+    # 2. Fallback SRM heuristics when official course table did not provide a credit
+    if 'PROFESSIONAL ETHICS' in clean_title:
+        return 0.0
+    if base_c.endswith('J'):
+        return 4.0
+    if base_c == '21CSC203P' or 'ADVANCED PROGRAMMING' in clean_title:
+        return 4.0
+    if base_c == '21CSS201T' or 'ORGANIZATION AND ARCHITECTURE' in clean_title:
+        return 4.0
+    if base_c == '21LEM202T' or 'UNIVERSAL HUMAN VALUES' in clean_title or 'UHV' in clean_title:
         return 3.0
-    if ('21MAB' in clean_code or '18MAB' in clean_code or 'MAB' in clean_code or
+    if ('MAB' in base_c or
         'MATHEMATICS' in clean_title or 'TRANSFORMS' in clean_title or 'CALCULUS' in clean_title or
         'LINEAR ALGEBRA' in clean_title or 'PROBABILITY' in clean_title or 'BOUNDARY VALUE' in clean_title):
         return 4.0
 
-    # 2. Match from registered course table if available
-    if registered_courses:
-        base_c = re.sub(r'[^A-Z0-9]', '', clean_code)
-        for rc in registered_courses:
-            rc_code = re.sub(r'[^A-Z0-9]', '', str(rc.get('code', rc.get('courseCode', ''))).upper())
-            if rc_code and (rc_code == base_c or rc_code.startswith(base_c[:8]) or base_c.startswith(rc_code[:8])):
-                try:
-                    cred_val = rc.get('credit') if rc.get('credit') is not None else rc.get('credits')
-                    if cred_val is not None:
-                        return float(cred_val)
-                except: pass
-            rc_title = str(rc.get('title', rc.get('courseTitle', ''))).upper().strip()
-            if rc_title and (rc_title == clean_title or rc_title in clean_title or clean_title in rc_title):
-                try:
-                    cred_val = rc.get('credit') if rc.get('credit') is not None else rc.get('credits')
-                    if cred_val is not None:
-                        return float(cred_val)
-                except: pass
-
-    # 3. Fallback type-based heuristics
-    if clean_code.endswith('P') or clean_code.endswith('L') or 'LAB' in clean_title or 'PRACTICAL' in clean_title:
-        return 2.0 if clean_code.endswith('P') else 1.5
+    if base_c.endswith('P') or 'PRACTICAL' in clean_title:
+        return 2.0
+    if base_c.endswith('L') or 'LAB' in clean_title:
+        return 1.5
     if 'PROJECT' in clean_title or 'CAPSTONE' in clean_title:
         return 3.0
 

@@ -15786,51 +15786,74 @@
             return null;
         }
 
-        // Ratio-D parity exact course credit matcher
+        // Official portal course credits first, falling back to SRM heuristics only when missing
         function getSubjectCredits(sub, optionalCourses) {
             if (!sub) return 0;
             const code = (sub.code || sub.courseCode || sub.id || '').toUpperCase().replace(/[^A-Z0-9]/g, '').trim();
-            const title = (sub.title || sub.courseTitle || sub.name || '').toUpperCase().trim();
+            const title = (sub.title || sub.courseTitle || sub.name || '').toUpperCase().replace(/\s+/g, ' ').trim();
 
-            // Explicit known course overrides for SRM B.Tech 2021 Regulation (Ratio-D parity)
-            if (code.endsWith('J')) return 4.0;
-            if (code === '21CSC203P' || title.includes('ADVANCED PROGRAMMING')) return 4.0;
-            if (code === '21CSS201T' || title.includes('ORGANIZATION AND ARCHITECTURE')) return 4.0;
-            if (code === '21LEM201T' || title.includes('PROFESSIONAL ETHICS')) return 0.0;
-            if (code === '21LEM202T' || title.includes('UNIVERSAL HUMAN VALUES') || title.includes('UHV')) return 3.0;
-            if (code.includes('MAB') || title.includes('MATHEMATICS') || title.includes('TRANSFORMS') || title.includes('CALCULUS') || title.includes('BOUNDARY VALUE')) return 4.0;
+            // Explicit 2021 non-credit audit course override where scrapers sometimes omit numeric 0
+            if (code === '21LEM201T') return 0.0;
 
-            // 1. Check exact match from squadCourses (scraped directly from Academia)
+            const extractCourseCred = (c) => {
+                if (!c) return null;
+                const raw = c.credit !== undefined ? c.credit : c.credits;
+                if (raw === undefined || raw === null || raw === '') return null;
+                const parsed = parseFloat(raw);
+                return (!isNaN(parsed) && parsed >= 0) ? parsed : null;
+            };
+
+            // 1. Check exact match from squadCourses (official credits scraped from SRM Portal / Academia)
             try {
                 let courses = optionalCourses;
                 if (!courses) {
                     const raw = localStorage.getItem('squadCourses');
                     if (raw) courses = JSON.parse(raw);
                 }
-                if (Array.isArray(courses)) {
-                    const match = courses.find(c => {
-                        if (!c) return false;
-                        const cCode = (c.code || c.courseCode || '').toUpperCase().replace(/[^A-Z0-9]/g, '').trim();
-                        if (cCode && (cCode === code || code.startsWith(cCode) || cCode.startsWith(code))) return true;
-                        const cTitle = (c.title || c.name || '').toUpperCase().trim();
-                        if (cTitle && title && (cTitle === title || cTitle.includes(title) || title.includes(cTitle))) return true;
-                        return false;
+                if (Array.isArray(courses) && courses.length > 0) {
+                    const getClean = (c) => ({
+                        cCode: (c.code || c.courseCode || c.course_code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').trim(),
+                        cTitle: (c.title || c.courseTitle || c.course_title || c.name || '').toUpperCase().replace(/\s+/g, ' ').trim(),
+                        cred: extractCourseCred(c)
                     });
-                    const mCred = match ? (match.credit !== undefined ? match.credit : match.credits) : undefined;
-                    if (mCred !== undefined && mCred !== null && !isNaN(mCred)) {
-                        return parseFloat(mCred);
+
+                    // Pass A: Exact code match
+                    if (code) {
+                        for (const item of courses) {
+                            const p = getClean(item);
+                            if (p.cred !== null && p.cCode && p.cCode === code) return p.cred;
+                        }
+                    }
+                    // Pass B: Exact title match
+                    if (title) {
+                        for (const item of courses) {
+                            const p = getClean(item);
+                            if (p.cred !== null && p.cTitle && p.cTitle === title) return p.cred;
+                        }
+                    }
+                    // Pass C: Unambiguous code prefix or long-title containment
+                    for (const item of courses) {
+                        const p = getClean(item);
+                        if (p.cred === null) continue;
+                        if (p.cCode && code && p.cCode.length >= 6 && code.length >= 6 && (code.startsWith(p.cCode) || p.cCode.startsWith(code))) return p.cred;
+                        if (p.cTitle && title && p.cTitle.length >= 8 && title.length >= 8 && (p.cTitle.includes(title) || title.includes(p.cTitle))) return p.cred;
                     }
                 }
             } catch(e) {}
 
-            // 2. Direct credit if already set on sub
-            const rawSubCredit = sub.credit !== undefined ? sub.credit : sub.credits;
-            if (rawSubCredit !== undefined && rawSubCredit !== null && !isNaN(rawSubCredit)) {
-                return parseFloat(rawSubCredit);
-            }
+            // 2. Direct official credit already attached to sub (including 0)
+            const directCred = extractCourseCred(sub);
+            if (directCred !== null) return directCred;
 
-            // 3. Fallback type-based rules
-            if (code.endsWith('P') || code.endsWith('L') || title.includes('LAB') || title.includes('PRACTICAL')) return 2.0;
+            // 3. Fallback SRM heuristics when official credits were unavailable
+            if (title.includes('PROFESSIONAL ETHICS')) return 0.0;
+            if (code.endsWith('J')) return 4.0;
+            if (code === '21CSC203P' || title.includes('ADVANCED PROGRAMMING')) return 4.0;
+            if (code === '21CSS201T' || title.includes('ORGANIZATION AND ARCHITECTURE')) return 4.0;
+            if (code === '21LEM202T' || title.includes('UNIVERSAL HUMAN VALUES') || title.includes('UHV')) return 3.0;
+            if (code.includes('MAB') || title.includes('MATHEMATICS') || title.includes('TRANSFORMS') || title.includes('CALCULUS') || title.includes('LINEAR ALGEBRA') || title.includes('PROBABILITY') || title.includes('BOUNDARY VALUE')) return 4.0;
+            if (code.endsWith('P') || title.includes('PRACTICAL')) return 2.0;
+            if (code.endsWith('L') || title.includes('LAB')) return 1.5;
 
             return 3.0;
         }
@@ -25544,10 +25567,10 @@ function getCleanCourseKey(raw) {
 
 function resolveCreditHeuristic(course) {
     if (!course) return 3.0;
-    const upCode = (course.code || '').toUpperCase().trim();
+    const upCode = (course.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').trim();
     const upTitle = (course.title || '').toUpperCase().trim();
 
-    if (upCode === '21LEM201T' || upTitle.includes('PROFESSIONAL ETHICS')) {
+    if (upCode === '21LEM201T') {
         return 0.0;
     }
 
@@ -25558,21 +25581,20 @@ function resolveCreditHeuristic(course) {
         if (parsed >= 0) return parsed;
     }
 
-    // 2. Integrated J courses & Engineering Mathematics are 4.0 credits in SRM
+    if (typeof getSubjectCredits === 'function') {
+        return getSubjectCredits({ code: course.code, title: course.title });
+    }
+
+    // 2. Fallback heuristics when no official credit exists
+    if (upTitle.includes('PROFESSIONAL ETHICS')) return 0.0;
     if (upCode.endsWith('J') || upCode.includes('MAB') ||
         upTitle.includes('MATHEMATICS') || upTitle.includes('TRANSFORMS') || upTitle.includes('CALCULUS') ||
         upTitle.includes('LINEAR ALGEBRA') || upTitle.includes('PROBABILITY') || upTitle.includes('DISCRETE') ||
         upTitle.includes('BOUNDARY VALUE')) {
         return 4.0;
     }
-    
-    // 3. Practical / Lab courses
-    if (upCode.endsWith('P') || upCode.endsWith('L') || upTitle.includes('PRACTICAL') || upTitle.includes('LAB')) {
-        return 2.0;
-    }
-    if (upTitle.includes('VALUE ADDED') || upTitle.includes('VALUE EDUCATION') || upTitle.includes('UNIVERSAL HUMAN VALUES') || upTitle.includes('UHV') || upTitle.includes('CONSTITUTION')) {
-        return 3.0;
-    }
+    if (upCode.endsWith('P') || upTitle.includes('PRACTICAL')) return 2.0;
+    if (upCode.endsWith('L') || upTitle.includes('LAB')) return 1.5;
 
     return 3.0;
 }
@@ -25673,7 +25695,7 @@ function initCalculators() {
                 }
             }
             if (mTests && (!existing.rawTests || existing.rawTests.length === 0)) existing.rawTests = mTests;
-            if (mCred !== undefined && (existing.credit === undefined || existing.credit === 0)) existing.credit = mCred;
+            if (mCred !== undefined && (existing.credit === undefined || existing.credit === null)) existing.credit = mCred;
             if (title && (!existing.title || existing.title === 'Course')) existing.title = title;
         } else if (base) {
             courseMap.set(base, {
