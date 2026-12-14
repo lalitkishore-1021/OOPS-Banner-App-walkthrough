@@ -12,6 +12,18 @@
 </p>
 
 <p>
+  <img src="https://img.shields.io/badge/Python-3.11%2B-18181b?style=flat-square&logo=python&logoColor=3776AB" alt="Python" />
+  <img src="https://img.shields.io/badge/Flask-3.0-18181b?style=flat-square&logo=flask&logoColor=ffffff" alt="Flask" />
+  <img src="https://img.shields.io/badge/JavaScript-Vanilla_SPA-18181b?style=flat-square&logo=javascript&logoColor=F7DF1E" alt="JavaScript" />
+  <img src="https://img.shields.io/badge/HTML5_%26_CSS3-Glass_UI-18181b?style=flat-square&logo=html5&logoColor=E34F26" alt="HTML5 & CSS3" />
+  <img src="https://img.shields.io/badge/PWA-Service_Worker-18181b?style=flat-square&logo=pwa&logoColor=ffaa00" alt="PWA" />
+  <img src="https://img.shields.io/badge/NumPy-CRNN_OCR-18181b?style=flat-square&logo=numpy&logoColor=4DABCF" alt="NumPy" />
+  <img src="https://img.shields.io/badge/PostgreSQL-Production-18181b?style=flat-square&logo=postgresql&logoColor=4169E1" alt="PostgreSQL" />
+  <img src="https://img.shields.io/badge/SQLite-Local-18181b?style=flat-square&logo=sqlite&logoColor=003B57" alt="SQLite" />
+  <img src="https://img.shields.io/badge/Gunicorn-WSGI-18181b?style=flat-square&logo=gunicorn&logoColor=499848" alt="Gunicorn" />
+</p>
+
+<p>
   <a href="https://srm-student-hub-1.onrender.com/">Live App</a> &nbsp;·&nbsp;
   <a href="#preview">Preview</a> &nbsp;·&nbsp;
   <a href="#modules">Modules</a> &nbsp;·&nbsp;

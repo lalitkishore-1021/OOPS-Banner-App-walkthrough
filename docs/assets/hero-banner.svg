@@ -6,9 +6,15 @@
     </linearGradient>
 
     <radialGradient id="topHighlight" cx="50%" cy="0%" r="75%">
-      <stop offset="0%" stop-color="#ffaa00" stop-opacity="0.14"/>
-      <stop offset="55%" stop-color="#ffaa00" stop-opacity="0.03"/>
+      <stop offset="0%" stop-color="#ffaa00" stop-opacity="0.16"/>
+      <stop offset="55%" stop-color="#ffaa00" stop-opacity="0.035"/>
       <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+
+    <radialGradient id="iconHalo" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffaa00" stop-opacity="0.34"/>
+      <stop offset="55%" stop-color="#ffaa00" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#ffaa00" stop-opacity="0"/>
     </radialGradient>
 
     <linearGradient id="goldAccent" x1="0%" y1="0%" x2="100%" y2="100%">
@@ -21,36 +27,128 @@
       <stop offset="100%" stop-color="#0a0a0c"/>
     </linearGradient>
 
-    <linearGradient id="borderShine" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#27272a" stop-opacity="0.6"/>
-      <stop offset="50%" stop-color="#52525b" stop-opacity="0.8"/>
-      <stop offset="100%" stop-color="#27272a" stop-opacity="0.6"/>
+    <linearGradient id="borderBase" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#27272a" stop-opacity="0.65"/>
+      <stop offset="50%" stop-color="#52525b" stop-opacity="0.75"/>
+      <stop offset="100%" stop-color="#27272a" stop-opacity="0.65"/>
     </linearGradient>
+
+    <linearGradient id="borderSweep" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ffaa00" stop-opacity="0"/>
+      <stop offset="45%" stop-color="#ffaa00" stop-opacity="0.65"/>
+      <stop offset="50%" stop-color="#fff4cc" stop-opacity="0.9"/>
+      <stop offset="55%" stop-color="#ffaa00" stop-opacity="0.65"/>
+      <stop offset="100%" stop-color="#ffaa00" stop-opacity="0"/>
+    </linearGradient>
+
+    <linearGradient id="sheenGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="48%" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#ffffff" stop-opacity="0.045"/>
+      <stop offset="52%" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+
+    <clipPath id="cardClip">
+      <rect x="6" y="6" width="1188" height="268" rx="22"/>
+    </clipPath>
 
     <filter id="amberGlow" x="-40%" y="-40%" width="180%" height="180%">
       <feDropShadow dx="0" dy="4" stdDeviation="12" flood-color="#ffaa00" flood-opacity="0.28"/>
     </filter>
+
+    <style>
+      .haloPulse {
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: haloBreath 5.5s ease-in-out infinite;
+      }
+      .rimTrail {
+        stroke-dasharray: 280 2650;
+        animation: rimGlide 8s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+      }
+      .glassSheen {
+        animation: sheenSweep 9s ease-in-out infinite;
+      }
+      .bracketPulse {
+        animation: bracketGlow 4.5s ease-in-out infinite;
+      }
+      .step1 { animation: stepTrace 4.2s ease-in-out infinite; }
+      .step2 { animation: stepTrace 4.2s ease-in-out 0.35s infinite; }
+      .step3 { animation: stepTrace 4.2s ease-in-out 0.7s infinite; }
+      .titleIn {
+        animation: fadeSettle 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+      }
+      .subIn {
+        animation: fadeSettle 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) 0.12s both;
+      }
+
+      @keyframes haloBreath {
+        0%, 100% { opacity: 0.72; transform: scale(0.96); }
+        50% { opacity: 1; transform: scale(1.06); }
+      }
+      @keyframes rimGlide {
+        0% { stroke-dashoffset: 320; opacity: 0; }
+        12% { opacity: 0.85; }
+        85% { opacity: 0.85; }
+        100% { stroke-dashoffset: -2600; opacity: 0; }
+      }
+      @keyframes sheenSweep {
+        0% { transform: translateX(-680px); opacity: 0; }
+        25% { opacity: 1; }
+        55% { transform: translateX(680px); opacity: 0; }
+        100% { transform: translateX(680px); opacity: 0; }
+      }
+      @keyframes bracketGlow {
+        0%, 100% { opacity: 0.9; }
+        50% { opacity: 1; }
+      }
+      @keyframes stepTrace {
+        0%, 100% { stroke: #d4d4d8; }
+        35%, 55% { stroke: #ffffff; }
+      }
+      @keyframes fadeSettle {
+        from { opacity: 0; transform: translateY(6px); }
+        to { opacity: 1; transform: translateY(0); }
+      }
+    </style>
   </defs>
 
-  <rect x="6" y="6" width="1188" height="268" rx="22" fill="url(#surface)" stroke="url(#borderShine)" stroke-width="1.2"/>
-  <rect x="6" y="6" width="1188" height="268" rx="22" fill="url(#topHighlight)"/>
+  <g clip-path="url(#cardClip)">
+    <rect x="6" y="6" width="1188" height="268" rx="22" fill="url(#surface)"/>
+    <rect x="6" y="6" width="1188" height="268" rx="22" fill="url(#topHighlight)"/>
 
-  <!-- Real SRM Student Hub Logo Mark -->
-  <g transform="translate(556, 44)" filter="url(#amberGlow)">
-    <rect width="88" height="88" rx="22" fill="url(#iconBg)" stroke="#3f3f46" stroke-width="1.5"/>
-    <g transform="translate(10, 10) scale(0.68)">
-      <path d="M 30 20 L 10 50 L 30 80" fill="none" stroke="url(#goldAccent)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
-      <path d="M 70 20 L 90 50 L 70 80" fill="none" stroke="url(#goldAccent)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
-      <path d="M 35 65 L 45 65 L 45 50 L 55 50 L 55 35 L 65 35" fill="none" stroke="#ffffff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- Subtle Anodized Glass Sheen -->
+    <rect x="-400" y="-120" width="2000" height="520" fill="url(#sheenGrad)" class="glassSheen"/>
+
+    <!-- Soft Breathing Ambient Halo Behind Logo -->
+    <circle cx="600" cy="88" r="92" fill="url(#iconHalo)" class="haloPulse"/>
+
+    <!-- Real SRM Student Hub Logo Mark -->
+    <g transform="translate(556, 44)" filter="url(#amberGlow)">
+      <rect width="88" height="88" rx="22" fill="url(#iconBg)" stroke="#3f3f46" stroke-width="1.5"/>
+      <g transform="translate(10, 10) scale(0.68)">
+        <g class="bracketPulse">
+          <path d="M 30 20 L 10 50 L 30 80" fill="none" stroke="url(#goldAccent)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M 70 20 L 90 50 L 70 80" fill="none" stroke="url(#goldAccent)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+        </g>
+        <path d="M 35 65 L 45 65 L 45 50" fill="none" stroke="#ffffff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" class="step1"/>
+        <path d="M 45 50 L 55 50 L 55 35" fill="none" stroke="#ffffff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" class="step2"/>
+        <path d="M 55 35 L 65 35" fill="none" stroke="#ffffff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" class="step3"/>
+      </g>
     </g>
+
+    <!-- Crisp Editorial Typography -->
+    <text x="600" y="182" text-anchor="middle" class="titleIn" font-family="system-ui, -apple-system, 'SF Pro Display', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="46" font-weight="700" letter-spacing="-1.2" fill="#ffffff">
+      SRM Student Hub
+    </text>
+
+    <text x="600" y="218" text-anchor="middle" class="subIn" font-family="system-ui, -apple-system, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="400" letter-spacing="0.2" fill="#a1a1aa">
+      Real-time Academia &amp; Portal sync, safe bunk planner, 2026+ CGPA predictor &amp; custom themes
+    </text>
   </g>
 
-  <!-- Crisp Editorial Typography -->
-  <text x="600" y="182" text-anchor="middle" font-family="system-ui, -apple-system, 'SF Pro Display', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="46" font-weight="700" letter-spacing="-1.2" fill="#ffffff">
-    SRM Student Hub
-  </text>
-
-  <text x="600" y="218" text-anchor="middle" font-family="system-ui, -apple-system, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="400" letter-spacing="0.2" fill="#a1a1aa">
-    Real-time Academia &amp; Portal sync, safe bunk planner, 2026+ CGPA predictor &amp; custom themes
-  </text>
+  <!-- Base Hairline + Subtle Specular Rim Sweep -->
+  <rect x="6" y="6" width="1188" height="268" rx="22" fill="none" stroke="url(#borderBase)" stroke-width="1.2"/>
+  <rect x="6" y="6" width="1188" height="268" rx="22" fill="none" stroke="url(#borderSweep)" stroke-width="1.5" class="rimTrail"/>
 </svg>
