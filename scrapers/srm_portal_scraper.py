@@ -24,7 +24,7 @@ import requests
 from bs4 import BeautifulSoup
 from PIL import Image
 
-from academia_direct_scraper import calculate_bunk_margin_and_needed, get_course_credit, SRM_PERIOD_TIMES
+from scrapers.academia_direct_scraper import calculate_bunk_margin_and_needed, get_course_credit, SRM_PERIOD_TIMES
 
 LOGIN_URL = "https://sp.srmist.edu.in/srmiststudentportal/students/loginManager/youLogin.jsp"
 BASE_URL = "https://sp.srmist.edu.in/srmiststudentportal"
@@ -46,7 +46,7 @@ HEADERS = {
 }
 
 VOCAB = "0123456789abcdefghijklmnopqrstuvwxyz"
-_WEIGHTS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "captcha_crnn.npz")
+_WEIGHTS_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "models", "captcha_crnn.npz")
 _CRNN_WEIGHTS = None
 
 

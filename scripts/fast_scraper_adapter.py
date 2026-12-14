@@ -2,7 +2,7 @@ import json
 import traceback
 
 # Import the logic from the open-source repo
-from studentinfo_scrap import AcademiaClient
+from scrapers.studentinfo_scrap import AcademiaClient
 from tools.retry_fetch_failed_login import fetch_all_data_with_retry
 from tools.fallback_mock_attendance_data import generate_mock_attendance_from_timetable
 

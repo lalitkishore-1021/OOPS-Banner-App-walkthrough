@@ -82,7 +82,7 @@ def campusweb_sync():
         return jsonify({"success": False, "error": "Too many sync attempts. Please wait a minute."}), 429
         
     try:
-        import cw_scraper
+        from scrapers import cw_scraper
         res = cw_scraper.scrape_campusweb(net_id, password)
         return jsonify(res)
     except Exception as e:
@@ -769,7 +769,7 @@ def get_portal_data_with_fallback(net_id, portal_pwd, *args, **kwargs):
     client_tel = kwargs.get('client_telemetry')
     client_ip = kwargs.get('client_ip')
     try:
-        import srm_portal_scraper
+        from scrapers import srm_portal_scraper
         print(f"[{clean_id}] Initiating live Student Portal sync via sp.srmist.edu.in (CRNN Captcha Solver)...")
         p_res = srm_portal_scraper.fetch_portal_data(clean_id, portal_pwd, client_telemetry=client_tel, client_ip=client_ip)
         if p_res and p_res.get('success'):
@@ -849,7 +849,7 @@ def get_portal_data_with_fallback(net_id, portal_pwd, *args, **kwargs):
     return {'success': False, 'error': err, 'reason': reason, 'attempts': (p_res or {}).get('attempts')}
 
 def scrape_academia_worker(reg_no, pwd, batch, out_queue):
-    import academia_fast_client
+    from scrapers import academia_fast_client
     try:
         res = academia_fast_client.fetch_academia_fast(reg_no, pwd)
         out_queue.put(res)
@@ -883,8 +883,8 @@ def start_session():
     def worker_wrapper(reg_no, acad_pwd_in, portal_pwd_in, batch, sid):
         import concurrent.futures
         try:
-            import srm_portal_scraper
-            import cw_scraper
+            from scrapers import srm_portal_scraper
+            from scrapers import cw_scraper
             raw_reg = reg_no or ''
             net_id = raw_reg.split('@')[0].strip().lower()
             import re
@@ -1273,7 +1273,7 @@ def debug_sync():
         return jsonify({'error': 'Missing credentials'}), 400
     import traceback
     try:
-        import srm_portal_scraper
+        from scrapers import srm_portal_scraper
         import requests
         ip = requests.get('https://api.ipify.org', timeout=5).text
         portal = srm_portal_scraper.SRMPortalSession()
@@ -4260,7 +4260,7 @@ def admin_portal_diag():
     if secret_key != valid_key:
         return jsonify({'error': 'Unauthorized'}), 403
 
-    import srm_portal_scraper
+    from scrapers import srm_portal_scraper
     import socket
 
     req_ip = request.headers.get('X-Forwarded-For', request.remote_addr)

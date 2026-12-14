@@ -147,7 +147,7 @@ class DirectAcademiaSession:
 
             # If signin.ac did not give token, fallback to studentinfo_scrap.py hybrid login
             print(f"[{self.email}] Trying secondary AcademiaClient fallback...")
-            from studentinfo_scrap import AcademiaClient
+            from scrapers.studentinfo_scrap import AcademiaClient
             fallback_client = AcademiaClient(self.email, self.password)
             if fallback_client.lookup_user():
                 l_res = fallback_client.login()

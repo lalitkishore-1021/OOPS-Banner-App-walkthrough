@@ -651,7 +651,7 @@ def fetch_academia_fast(email: str, password: str, batch_override: Optional[Any]
     marks_data = []
     if att_html:
         try:
-            from academia_direct_scraper import parse_attendance_and_marks
+            from scrapers.academia_direct_scraper import parse_attendance_and_marks
             att_soup = BeautifulSoup(att_html, 'html.parser')
             attendance_data, marks_data = parse_attendance_and_marks(att_soup, registered_courses)
             if not attendance_data:
@@ -676,7 +676,7 @@ def fetch_academia_fast(email: str, password: str, batch_override: Optional[Any]
     }
 
 def _parse_ratio_attendance_and_marks(att_html: str, registered_courses: List[Dict[str, Any]]):
-    from academia_direct_scraper import calculate_bunk_margin_and_needed, get_course_credit
+    from scrapers.academia_direct_scraper import calculate_bunk_margin_and_needed, get_course_credit
     soup = BeautifulSoup(att_html, 'html.parser')
     att_list = []
     marks_list = []

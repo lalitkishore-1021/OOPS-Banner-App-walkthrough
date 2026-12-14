@@ -14,7 +14,7 @@ except Exception:
 
 import requests
 
-from academia_direct_scraper import calculate_bunk_margin_and_needed, get_course_credit
+from scrapers.academia_direct_scraper import calculate_bunk_margin_and_needed, get_course_credit
 
 CW_HEADERS = {
     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',

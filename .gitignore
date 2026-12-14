@@ -1,13 +1,23 @@
-archive/
+# Python caches & environments
 __pycache__/
-*.pyc
-hub.db
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+
+# Local databases & runtime caches
 *.db
+*.sqlite
+*.sqlite3
+hub.db
+portal_data_cache.json
+state.json
+*.pem
+
+# Logs & temporary debug files
 *.log
-*.png
-*.txt
-!robots.txt
-!srmhubindexnow2026.txt
+*.tmp
 debug_*
 test_*
 fix_*
@@ -16,8 +26,20 @@ migrate_*
 sandbox_*
 login_resp.txt
 tmp.txt
-state.json
 freekz_home.html
+cap.txt
+cw_att.html
+cw_marks.html
+/*.png
+!images/**
+!docs/**
+
+# Archive, scratch & local docs
+archive/
+artifacts/
+*.pdf
+
+# Legacy / local-only helper leftovers
 add_db_size.py
 campusweb_scraper.py
 download.py
@@ -25,9 +47,11 @@ find_urls*.py
 inspect_ry_classes.py
 new_renderMarks.js
 preview_ui.py
-cap.txt
-cw_att.html
-cw_marks.html
 old_server.py
 *.class
 
+# Text files (keep SEO verification files)
+*.txt
+!robots.txt
+!requirements.txt
+!srmhubindexnow2026.txt
