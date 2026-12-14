@@ -1,76 +1,68 @@
 <div align="center">
 
-<img src="docs/assets/hero-banner.svg" alt="SRM Student Hub Banner" width="100%" />
+<img src="docs/assets/hero-banner.svg" alt="SRM Student Hub" width="100%" />
 
 <br />
 
 <p>
-  <strong>The high-speed dark-glass campus companion for SRMIST students.</strong><br />
-  Real-time Academia &amp; Student Portal sync, safe bunk recovery math, 2026+ CGPA prediction, and dynamic studio themes.
+  <a href="https://srm-student-hub-1.onrender.com/"><img src="https://img.shields.io/badge/Live_Portal-Open_App-ffaa00?style=for-the-badge&logoColor=black" alt="Live Portal" /></a>
+  <img src="https://img.shields.io/badge/Platform-PWA_Mobile_%26_Desktop-18181b?style=for-the-badge" alt="PWA Mobile & Desktop" />
+  <img src="https://img.shields.io/badge/Regulations-2021_%26_2026%2B-18181b?style=for-the-badge" alt="2021 and 2026+ Regulations" />
+  <img src="https://img.shields.io/badge/Hosting-Render-18181b?style=for-the-badge&logo=render&logoColor=white" alt="Render" />
 </p>
 
 <p>
-  <a href="https://srm-student-hub-1.onrender.com/"><img src="https://img.shields.io/badge/LIVE_PORTAL-srm--student--hub-0ea5e9?style=for-the-badge&logo=vercel&logoColor=white" alt="Live Portal" /></a>
-  <img src="https://img.shields.io/badge/Python-3.11+-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.11+" />
-  <img src="https://img.shields.io/badge/Flask-3.0-111827?style=for-the-badge&logo=flask&logoColor=white" alt="Flask 3.0" />
-  <img src="https://img.shields.io/badge/PWA-Installable-f59e0b?style=for-the-badge&logo=pwa&logoColor=black" alt="PWA Ready" />
-  <img src="https://img.shields.io/badge/OCR-CRNN_Solver-10b981?style=for-the-badge" alt="CRNN OCR" />
-  <img src="https://img.shields.io/badge/Render-Ready-46E3B7?style=for-the-badge&logo=render&logoColor=black" alt="Render Ready" />
-</p>
-
-<p>
-  <a href="https://srm-student-hub-1.onrender.com/">Live App</a> •
-  <a href="#-interface-preview">Interface Preview</a> •
-  <a href="#-core-modules">Core Modules</a> •
-  <a href="#-multi-theme-studio">Themes</a> •
-  <a href="#-architecture">Architecture</a> •
-  <a href="#-quick-start">Quick Start</a>
+  <a href="https://srm-student-hub-1.onrender.com/">Live App</a> &nbsp;·&nbsp;
+  <a href="#preview">Preview</a> &nbsp;·&nbsp;
+  <a href="#modules">Modules</a> &nbsp;·&nbsp;
+  <a href="#themes">Themes</a> &nbsp;·&nbsp;
+  <a href="#architecture">Architecture</a>
 </p>
 
 </div>
 
 <img src="docs/assets/divider.svg" alt="" width="100%" />
 
-## ✨ Interface Preview
+## Preview
 
 <div align="center">
-  <img src="docs/screenshots/hero-showcase.png" alt="SRM Student Hub Desktop and Mobile Preview" width="100%" />
+  <img src="docs/screenshots/hero-showcase.png" alt="SRM Student Hub on MacBook Pro and iPhone 16 Pro" width="100%" />
 </div>
 
 <br />
 
 <details open>
-  <summary><strong>🎬 Interactive UI Walkthrough</strong> — Auth, Safe Bunk Engine, 2026+ Marks, Timetable &amp; Dynamic Themes</summary>
+  <summary><strong>Interactive Walkthrough</strong> — Auth, Safe Bunk Engine, 2026+ Marks, Timetable &amp; Themes</summary>
   <br />
   <div align="center">
-    <img src="docs/assets/walkthrough.gif" alt="SRM Student Hub Interactive Walkthrough" width="92%" />
+    <img src="docs/assets/walkthrough.gif" alt="SRM Student Hub Walkthrough" width="92%" />
   </div>
 </details>
 
 <img src="docs/assets/divider.svg" alt="" width="100%" />
 
-## 🚀 Core Modules
+## Modules
 
 <div align="center">
-  <img src="docs/screenshots/academics-showcase.png" alt="Smart Auth, 2026+ Marks & CGPA Predictor, and Day-Order Timetable" width="100%" />
+  <img src="docs/screenshots/academics-showcase.png" alt="Smart Portal Auth, 2026+ Marks & CGPA, and Day-Order Timetable" width="100%" />
 </div>
 
 <br />
 
-| Module | Capabilities | Engine |
-| :--- | :--- | :--- |
-| **⚡ Direct Portal & Academia Sync** | Parallel session sync across Academia, Student Portal (`sp.srmist.edu.in`), and CampusWeb with automatic CRNN CAPTCHA solving | `scrapers/` + `models/captcha_crnn.npz` |
-| **🛡️ Safe Bunk & Recovery Engine** | Per-subject 75% margin counter, exact shortage recovery class counts, and target safe-by date calculation from your timetable | `index.html` + `scrapers/academia_direct_scraper.py` |
-| **📊 2021 & 2026+ CGPA Predictor** | Auto-detects regulation (`60/40` &amp; `50/50`), tracks FT/CT internals, and projects credit-weighted GPA &amp; target grades | `index.html` + `server.py` |
-| **📅 Unified Day-Order Timetable** | Batch 1 &amp; Batch 2 auto-detection, live slot highlighting, academic calendar day-orders, and holiday alerts | `utils/parser.py` + `index.html` |
-| **🎧 Music Lounge & Campus Hub** | Liquid-glass player with playlist import, synced lyrics, leaderboards, section chat, Spotted feed, cab sharing &amp; events | `server.py` (`/api/music/*`, `/api/chat/*`) |
-| **🔔 Installable PWA & Web Push** | Offline-ready Service Worker caching and background VAPID push notifications for timetable &amp; mess alerts | `sw.js` + `manifest.json` |
+| Module | What It Does |
+| :--- | :--- |
+| **Academia & Portal Sync** | Parallel session sync across Academia, Student Portal, and CampusWeb with automated CRNN CAPTCHA solving |
+| **Safe Bunk & Recovery Planner** | Per-subject 75% margin tracker, exact shortage class counts, and target safe-by recovery dates |
+| **2021 & 2026+ CGPA Predictor** | Auto-detects regulation (`60/40` and `50/50`), tracks internals, and estimates credit-weighted GPA |
+| **Day-Order Timetable** | Batch 1 &amp; Batch 2 auto-detection, active slot highlighting, academic calendar day-orders, and holiday alerts |
+| **Music Lounge & Campus Hub** | Liquid-glass music player with playlist import &amp; lyrics, section chat, leaderboards, Spotted feed, cab sharing &amp; events |
+| **Installable PWA & Push Alerts** | Offline Service Worker caching and background Web Push notifications for classes and mess updates |
 
 <img src="docs/assets/divider.svg" alt="" width="100%" />
 
-## 🎨 Multi-Theme Studio
+## Themes
 
-Switch between custom visual worlds on the fly — complete with theme-specific typography, HUD telemetry bars, audio cues, and animated transitions.
+Switch visual themes on the fly with dedicated typography, HUD telemetry bars, audio cues, and transitions.
 
 <div align="center">
   <img src="docs/screenshots/themes-showcase.png" alt="Obsidian Glass, Nothing OS, and GTA VI Leonida Themes" width="100%" />
@@ -88,85 +80,24 @@ Switch between custom visual worlds on the fly — complete with theme-specific 
 
 <img src="docs/assets/divider.svg" alt="" width="100%" />
 
-## 🏗️ Architecture
-
-Lightweight monolithic Flask backend + pure vanilla SPA frontend engineered to run comfortably within a **512 MB RAM** cloud container without headless browser overhead during normal syncs.
+## Architecture
 
 ```mermaid
 flowchart LR
-    Client["📱 PWA Frontend (index.html + sw.js)"] -->|REST + SSE| API["⚡ Flask Server (server.py)"]
-    API --> FastAcad["scrapers/academia_fast_client.py"]
-    API --> Portal["scrapers/srm_portal_scraper.py"]
-    API --> CW["scrapers/cw_scraper.py"]
-    Portal --> CRNN["🧠 CRNN OCR (models/captcha_crnn.npz)"]
-    API --> DB[("🗄️ SQLite (local) / PostgreSQL (Render)")]
-    API --> Push["🔔 VAPID Web Push + Music Proxy"]
+    Client["PWA Client (Mobile & Desktop)"] -->|REST API| Server["Flask Server (Gunicorn)"]
+    Server --> Academia["Academia Fast HTTP Client"]
+    Server --> Portal["Student Portal Scraper"]
+    Server --> CampusWeb["CampusWeb Scraper"]
+    Portal --> OCR["CRNN CAPTCHA OCR"]
+    Server --> DB[("SQLite / PostgreSQL")]
+    Server --> Push["Web Push & Music Proxy"]
 ```
 
 > [!NOTE]
-> **Zero Password Retention:** Student credentials are forwarded strictly to SRM authentication endpoints for live session scraping and are never persisted in the database.
-
-<img src="docs/assets/divider.svg" alt="" width="100%" />
-
-## 📁 Project Structure
-
-```text
-srm-student-hub/
-├── server.py                  # Flask API, Web Push, Music & static asset server
-├── index.html                 # Single-page dark-glass PWA frontend
-├── sw.js & manifest.json      # Offline Service Worker & installable PWA manifest
-├── scrapers/                  # Fast HTTP scrapers (Academia, Student Portal, CampusWeb)
-├── models/                    # Pretrained NumPy CRNN CAPTCHA OCR weights (.npz)
-├── utils/ & tools/            # HTML/timetable parsers & portal error handlers
-├── scripts/                   # Standalone SEO ping & legacy fallback scripts
-├── extras/java-swing/         # Desktop Java Swing margin calculator module
-├── images/ audio/ video/      # App icons, theme artwork, audio & transition clips
-├── docs/                      # README studio screenshots, banners & guides
-├── Procfile & render.yaml     # Production Gunicorn & Render deployment config
-└── requirements.txt           # Python dependencies
-```
-
-<img src="docs/assets/divider.svg" alt="" width="100%" />
-
-## ⚡ Quick Start
-
-### Local Development
-
-```bash
-git clone https://github.com/lalitkishore-1021/srm-student-hub.git
-cd srm-student-hub
-pip install -r requirements.txt
-python server.py
-```
-
-Open **`http://localhost:5000`** in your browser.
-
-### Production Deployment (Render)
-
-1. Connect this repository to **Render** as a **Web Service** (or use `render.yaml` Blueprint).
-2. Build Command: `pip install -r requirements.txt`
-3. Start Command:
-   ```bash
-   gunicorn server:app --timeout 180 --workers 1 --worker-class gthread --threads 4
-   ```
-
-<details>
-  <summary><strong>⚙️ Optional Environment Variables &amp; API Surface</strong></summary>
-
-| Variable | Purpose | Default |
-| :--- | :--- | :--- |
-| `DATABASE_URL` | PostgreSQL connection string for production | Local SQLite (`hub.db`) |
-| `API_SECRET_KEY` | Client API header key (`X-App-Key`) | Built-in dev key |
-| `ADMIN_SECRET_KEY` | Access key for `/admin` &amp; diagnostics | Local default |
-| `PORT` | Server listening port | `5000` |
-
-**Key API Groups:** `/api/start_session`, `/api/sync_status/<id>`, `/api/portal_sync`, `/api/campusweb_sync`, `/api/leaderboard/*`, `/api/music/*`, `/api/ai/*`, `/api/push/*`, `/api/chat/*`, `/api/spotted/*`.
-
-</details>
+> **Zero Password Retention:** Student credentials are used strictly for live portal authentication and are never stored in the database.
 
 <br />
 
 <div align="center">
-  <p>Built by <strong>Lalit Kishore</strong> — If this helped you survive 75% attendance, drop a ⭐ on the repo.</p>
-  <img src="docs/assets/footer-wave.svg" alt="" width="100%" />
+  <sub>Built by <strong>Lalit Kishore</strong></sub>
 </div>
