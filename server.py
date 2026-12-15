@@ -764,18 +764,45 @@ def get_portal_data_with_fallback(net_id, portal_pwd, *args, **kwargs):
     if re.match(r'^\d{2}[-/.]\d{2}[-/.]\d{4}$', portal_pwd):
         portal_pwd = re.sub(r'[-/.]', '', portal_pwd)
 
-    # Direct sp.srmist.edu.in scraper with CRNN OCR Captcha Solver
+    # 1. Primary Live Sync: CampusWeb Student Portal API (fast ~1.5s, unaffected by sp.srmist.edu.in Google SSO migration)
     p_res = None
     client_tel = kwargs.get('client_telemetry')
     client_ip = kwargs.get('client_ip')
     try:
-        from scrapers import srm_portal_scraper
-        print(f"[{clean_id}] Initiating live Student Portal sync via sp.srmist.edu.in (CRNN Captcha Solver)...")
-        p_res = srm_portal_scraper.fetch_portal_data(clean_id, portal_pwd, client_telemetry=client_tel, client_ip=client_ip)
-        if p_res and p_res.get('success'):
-            print(f"[{clean_id}] [PORTAL] Direct Student Portal sync succeeded!")
-    except Exception as se:
-        print(f"[{clean_id}] Direct portal scrape exception: {se}")
+        from scrapers import cw_scraper
+        print(f"[{clean_id}] Initiating live Student Portal sync via CampusWeb API...", flush=True)
+        cw_res = cw_scraper.scrape_campusweb(clean_id, portal_pwd, acad_pwd=kwargs.get('acad_pwd'))
+        if cw_res and cw_res.get('success'):
+            p_res = {
+                'success': True,
+                'data': cw_res.get('data') or cw_res.get('attendance') or [],
+                'attendance': cw_res.get('attendance') or cw_res.get('data') or [],
+                'marks': cw_res.get('marks', []),
+                'profile': cw_res.get('profile', {}),
+                'timetable': cw_res.get('timetable', {}),
+                'courses': cw_res.get('courses', []),
+                'source': 'campusweb_api',
+            }
+            print(f"[{clean_id}] [PORTAL] CampusWeb Student Portal sync succeeded!", flush=True)
+        elif cw_res:
+            p_res = cw_res
+            print(f"[{clean_id}] [PORTAL] CampusWeb returned: {cw_res.get('reason')} - {cw_res.get('error')}", flush=True)
+    except Exception as cwe:
+        print(f"[{clean_id}] CampusWeb portal scrape exception: {cwe}", flush=True)
+
+    # 2. Fallback: Direct sp.srmist.edu.in scraper (only if CampusWeb didn't succeed and didn't reject credentials)
+    if not (p_res and p_res.get('success')) and (p_res or {}).get('reason') != 'invalid_credentials':
+        try:
+            from scrapers import srm_portal_scraper
+            print(f"[{clean_id}] Falling back to direct sp.srmist.edu.in scraper...", flush=True)
+            direct_res = srm_portal_scraper.fetch_portal_data(clean_id, portal_pwd, client_telemetry=client_tel, client_ip=client_ip)
+            if direct_res and direct_res.get('success'):
+                p_res = direct_res
+                print(f"[{clean_id}] [PORTAL] Direct Student Portal sync succeeded!", flush=True)
+            elif direct_res and not p_res:
+                p_res = direct_res
+        except Exception as se:
+            print(f"[{clean_id}] Direct portal scrape exception: {se}", flush=True)
 
     cache_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'portal_data_cache.json')
 
@@ -807,7 +834,15 @@ def get_portal_data_with_fallback(net_id, portal_pwd, *args, **kwargs):
             print(f"[{clean_id}] Cache write warning: {se}")
         return p_res
 
-    # If live scrape failed, check verified cache
+    # If live scrape explicitly rejected credentials, do not serve stale cache
+    if (p_res or {}).get('reason') in ('invalid_credentials', 'invalid_credentials_fatal'):
+        return {
+            'success': False,
+            'error': 'Invalid SRM Student Portal Password. Student Portal (sp.srmist.edu.in) uses a separate password from Academia (default is your Date of Birth in DDMMYYYY format). You can reset it at https://ssp.srmist.edu.in/resetpassword/',
+            'reason': 'invalid_credentials'
+        }
+
+    # If live scrape failed due to transient/network issue, check verified cache
     cached_entry = None
     try:
         if os.path.exists(cache_file):
@@ -2444,51 +2479,387 @@ def record_music_play(track_id):
         conn.close()
     return jsonify({"success": True})
 
+_lyrics_cache = {}
+
+def _ttml_time_ms(val):
+    if not val:
+        return None
+    raw = str(val).strip()
+    try:
+        if raw.endswith('ms'):
+            return int(float(raw[:-2]))
+        raw = raw.rstrip('s')
+        parts = [float(p) for p in raw.split(':')]
+        if len(parts) > 3:
+            return None
+        sec = 0.0
+        for p in parts:
+            sec = sec * 60.0 + p
+        return int(round(sec * 1000))
+    except Exception:
+        return None
+
+def _parse_ttml_lyrics(ttml_text):
+    if not ttml_text or '<' not in ttml_text:
+        return None
+    try:
+        import xml.etree.ElementTree as ET
+        root = ET.fromstring(ttml_text.strip())
+    except Exception:
+        return None
+
+    lines_out = []
+    plain_lines = []
+    lrc_lines = []
+    has_words = False
+
+    def _strip_ns(tag):
+        return tag.split('}', 1)[-1] if '}' in tag else tag
+
+    def _attr(elem, key):
+        if key in elem.attrib:
+            return elem.attrib[key]
+        local = key.split(':', 1)[-1]
+        for k, v in elem.attrib.items():
+            if k == key or _strip_ns(k) == local:
+                return v
+        return ''
+
+    for elem in root.iter():
+        if _strip_ns(elem.tag).lower() != 'p':
+            continue
+        p_begin = _ttml_time_ms(_attr(elem, 'begin'))
+        p_end = _ttml_time_ms(_attr(elem, 'end'))
+        words = []
+        raw_parts = []
+        for child in elem:
+            role = _attr(child, 'ttm:role')
+            if role in ('x-translation', 'x-roman'):
+                continue
+            if _strip_ns(child.tag).lower() == 'span':
+                w_begin = _ttml_time_ms(_attr(child, 'begin'))
+                w_end = _ttml_time_ms(_attr(child, 'end'))
+                w_txt = ''.join(child.itertext())
+                w_clean = html.unescape(w_txt or '').strip()
+                if w_clean and w_begin is not None:
+                    words.append({
+                        'startMs': w_begin,
+                        'endMs': w_end if (w_end and w_end > w_begin) else (w_begin + 450),
+                        'text': w_clean
+                    })
+                if w_clean:
+                    raw_parts.append(w_clean)
+        line_text = ' '.join(raw_parts).strip() if raw_parts else html.unescape(''.join(elem.itertext()) or '').strip()
+        if not line_text:
+            continue
+        start_ms = p_begin if p_begin is not None else (words[0]['startMs'] if words else None)
+        if start_ms is None:
+            continue
+        if len(words) > 1:
+            has_words = True
+        mins = start_ms // 60000
+        secs = (start_ms % 60000) / 1000.0
+        lrc_lines.append(f"[{mins:02d}:{secs:05.2f}] {line_text}")
+        plain_lines.append(line_text)
+        lines_out.append({
+            'timeMs': start_ms,
+            'endMs': p_end if (p_end and p_end > start_ms) else (words[-1]['endMs'] if words else start_ms + 3500),
+            'text': line_text,
+            'words': words if len(words) > 1 else []
+        })
+
+    if not lines_out:
+        return None
+    lines_out.sort(key=lambda x: x['timeMs'])
+    return {
+        'synced': True,
+        'wordSynced': has_words,
+        'lines': lines_out,
+        'lyrics': '\n'.join(lrc_lines),
+        'plain': '\n'.join(plain_lines)
+    }
+
+def _parse_lrc_lyrics(lrc_text):
+    if not lrc_text:
+        return None
+    raw_lines = str(lrc_text).splitlines()
+    tag_re = re.compile(r'\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]')
+    word_re = re.compile(r'<(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?>([^<\r\n]*)')
+    lines_out = []
+    plain_lines = []
+    lrc_clean = []
+    has_words = False
+
+    def _to_ms(m_str, s_str, ms_str):
+        ms = 0
+        if ms_str:
+            ms = int(ms_str)
+            if len(ms_str) == 1:
+                ms *= 100
+            elif len(ms_str) == 2:
+                ms *= 10
+        return (int(m_str) * 60 + int(s_str)) * 1000 + ms
+
+    for raw in raw_lines:
+        raw = raw.strip()
+        if not raw:
+            continue
+        tags = list(tag_re.finditer(raw))
+        if not tags:
+            continue
+        body = tag_re.sub('', raw).strip()
+        if not body:
+            continue
+        # Check enhanced LRC inline word timestamps <mm:ss.xx>word
+        w_matches = list(word_re.finditer(body))
+        words = []
+        if w_matches:
+            has_words = True
+            clean_parts = []
+            for idx_w, wm in enumerate(w_matches):
+                w_start = _to_ms(wm.group(1), wm.group(2), wm.group(3))
+                w_txt = html.unescape(wm.group(4) or '').strip()
+                if not w_txt:
+                    continue
+                next_start = _to_ms(w_matches[idx_w + 1].group(1), w_matches[idx_w + 1].group(2), w_matches[idx_w + 1].group(3)) if idx_w + 1 < len(w_matches) else (w_start + 500)
+                words.append({'startMs': w_start, 'endMs': max(w_start + 120, next_start), 'text': w_txt})
+                clean_parts.append(w_txt)
+            clean_body = ' '.join(clean_parts).strip()
+        else:
+            clean_body = html.unescape(word_re.sub('', body)).strip()
+
+        if not clean_body:
+            continue
+        for tg in tags:
+            t_ms = _to_ms(tg.group(1), tg.group(2), tg.group(3))
+            mins = t_ms // 60000
+            secs = (t_ms % 60000) / 1000.0
+            lrc_clean.append(f"[{mins:02d}:{secs:05.2f}] {clean_body}")
+            plain_lines.append(clean_body)
+            lines_out.append({'timeMs': t_ms, 'endMs': t_ms + 3500, 'text': clean_body, 'words': words})
+
+    if not lines_out:
+        return None
+    lines_out.sort(key=lambda x: x['timeMs'])
+    for i in range(len(lines_out) - 1):
+        if lines_out[i + 1]['timeMs'] > lines_out[i]['timeMs']:
+            lines_out[i]['endMs'] = lines_out[i + 1]['timeMs']
+    return {
+        'synced': True,
+        'wordSynced': has_words,
+        'lines': lines_out,
+        'lyrics': '\n'.join(lrc_clean),
+        'plain': '\n'.join(plain_lines)
+    }
+
 @app.route('/api/music/lyrics', methods=['GET'])
 def get_lyrics():
-    artist = request.args.get('artist')
-    title = request.args.get('title')
+    artist = (request.args.get('artist') or '').strip()
+    title = (request.args.get('title') or '').strip()
+    album = (request.args.get('album') or '').strip()
+    duration = request.args.get('duration', '')
     if not artist or not title:
         return jsonify({'success': False, 'error': 'Missing parameters'})
+
+    clean_title = re.sub(r'\(.*?\)|\[.*?\]', '', title).strip() or title
+    clean_artist = re.split(r'\s+x\s+|,|&|\bfeat\.?|\bft\.?', artist, flags=re.IGNORECASE)[0].strip() or artist
+    cache_key = f"{clean_title.lower()}::{clean_artist.lower()}"
+    now = time.time()
+    if cache_key in _lyrics_cache and now - _lyrics_cache[cache_key]['time'] < 21600:
+        return jsonify(_lyrics_cache[cache_key]['payload'])
+
+    hdrs = {'User-Agent': 'SRM-Student-Hub/2.0 (https://srmstudenthub.app)'}
+    dur_val = ''
     try:
-        clean_title = re.sub(r'\(.*?\)', '', title).strip()
-        clean_artist = artist.lower().split(' x ')[0].split(',')[0].split('&')[0].split(' feat.')[0].split(' ft.')[0].strip()
-        
-        # Try 1: Search API
-        query = f"{clean_title} {clean_artist}"
-        url = f"https://lrclib.net/api/search?q={urllib.parse.quote(query)}"
-        resp = requests.get(url, timeout=8, headers={'User-Agent': 'SRM Student Hub/1.0'})
-        if resp.status_code == 200:
-            data = resp.json()
-            if isinstance(data, list) and len(data) > 0:
-                is_synced = bool(data[0].get('syncedLyrics'))
-                lyrics = data[0].get('syncedLyrics') or data[0].get('plainLyrics')
-                if lyrics:
-                    return jsonify({'success': True, 'lyrics': lyrics, 'isSynced': is_synced})
-        
-        # Try 2: Direct get API (exact match)
-        url2 = f"https://lrclib.net/api/get?artist_name={urllib.parse.quote(clean_artist)}&track_name={urllib.parse.quote(clean_title)}"
-        resp2 = requests.get(url2, timeout=8, headers={'User-Agent': 'SRM Student Hub/1.0'})
-        if resp2.status_code == 200:
-            data2 = resp2.json()
-            is_synced = bool(data2.get('syncedLyrics'))
-            lyrics = data2.get('syncedLyrics') or data2.get('plainLyrics')
-            if lyrics:
-                return jsonify({'success': True, 'lyrics': lyrics, 'isSynced': is_synced})
-        
-        # Try 3: Search with just the title (sometimes artist name variation causes no match)
-        url3 = f"https://lrclib.net/api/search?q={urllib.parse.quote(clean_title)}"
-        resp3 = requests.get(url3, timeout=8, headers={'User-Agent': 'SRM Student Hub/1.0'})
-        if resp3.status_code == 200:
-            data3 = resp3.json()
-            if isinstance(data3, list) and len(data3) > 0:
-                is_synced = bool(data3[0].get('syncedLyrics'))
-                lyrics = data3[0].get('syncedLyrics') or data3[0].get('plainLyrics')
-                if lyrics:
-                    return jsonify({'success': True, 'lyrics': lyrics, 'isSynced': is_synced})
-                    
+        d_int = int(float(duration))
+        if d_int > 0:
+            dur_val = str(d_int)
+    except Exception:
+        pass
+
+    def _from_lrclib():
+        best_plain = None
+        urls = [
+            f"https://lrclib.net/api/get?artist_name={urllib.parse.quote(clean_artist)}&track_name={urllib.parse.quote(clean_title)}" + (f"&album_name={urllib.parse.quote(album)}" if album else "") + (f"&duration={dur_val}" if dur_val else ""),
+            f"https://lrclib.net/api/search?q={urllib.parse.quote(clean_title + ' ' + clean_artist)}",
+            f"https://lrclib.net/api/search?q={urllib.parse.quote(clean_title)}"
+        ]
+        for u in urls:
+            try:
+                r = requests.get(u, timeout=4.5, headers=hdrs)
+                if r.status_code != 200:
+                    continue
+                d = r.json()
+                items = d if isinstance(d, list) else ([d] if isinstance(d, dict) else [])
+                for it in items:
+                    synced = it.get('syncedLyrics')
+                    plain = it.get('plainLyrics')
+                    if synced:
+                        parsed = _parse_lrc_lyrics(synced)
+                        if parsed:
+                            parsed['source'] = 'LRCLIB'
+                            parsed['score'] = 2
+                            return parsed
+                    if plain and not best_plain:
+                        best_plain = plain
+                if best_plain:
+                    return {'synced': False, 'wordSynced': False, 'lines': [], 'lyrics': best_plain, 'plain': best_plain, 'source': 'LRCLIB', 'score': 1}
+            except Exception:
+                continue
+        return None
+
+    def _from_lyricsplus(base_url):
+        try:
+            q = f"title={urllib.parse.quote(clean_title)}&artist={urllib.parse.quote(clean_artist)}"
+            if album:
+                q += f"&album={urllib.parse.quote(album)}"
+            if dur_val:
+                q += f"&duration={dur_val}"
+            r = requests.get(f"{base_url}/v2/lyrics/get?{q}&source=apple,lyricsplus,musixmatch,spotify,genius", timeout=4.5, headers=hdrs)
+            if r.status_code != 200:
+                return None
+            data = r.json()
+            raw_lines = data.get('lyrics') if isinstance(data, dict) else None
+            if isinstance(raw_lines, list) and raw_lines:
+                lines_out = []
+                lrc_lines = []
+                plain_lines = []
+                word_synced = False
+                for ln in raw_lines:
+                    t_ms = int(ln.get('time') or 0)
+                    dur_ms = int(ln.get('duration') or 3500)
+                    txt = html.unescape(str(ln.get('text') or '')).strip()
+                    words = []
+                    for syl in (ln.get('syllabus') or []):
+                        s_ms = int(syl.get('time') or t_ms)
+                        s_dur = int(syl.get('duration') or 350)
+                        s_txt = html.unescape(str(syl.get('text') or '')).strip()
+                        if s_txt:
+                            words.append({'startMs': s_ms, 'endMs': s_ms + s_dur, 'text': s_txt})
+                    if len(words) > 1:
+                        word_synced = True
+                        if not txt:
+                            txt = ' '.join(w['text'] for w in words)
+                    if not txt:
+                        continue
+                    mins = t_ms // 60000
+                    secs = (t_ms % 60000) / 1000.0
+                    lrc_lines.append(f"[{mins:02d}:{secs:05.2f}] {txt}")
+                    plain_lines.append(txt)
+                    lines_out.append({'timeMs': t_ms, 'endMs': t_ms + max(dur_ms, 500), 'text': txt, 'words': words})
+                if lines_out:
+                    is_word = any(l['timeMs'] > 0 for l in lines_out)
+                    return {
+                        'synced': is_word,
+                        'wordSynced': word_synced and is_word,
+                        'lines': lines_out if is_word else [],
+                        'lyrics': '\n'.join(lrc_lines) if is_word else '\n'.join(plain_lines),
+                        'plain': '\n'.join(plain_lines),
+                        'source': 'LyricsPlus',
+                        'score': 3 if word_synced else (2 if is_word else 1)
+                    }
+        except Exception:
+            pass
+        return None
+
+    def _from_better_or_unison():
+        endpoints = [
+            (f"https://lyrics-api.boidu.dev/getLyrics?s={urllib.parse.quote(clean_title)}&a={urllib.parse.quote(clean_artist)}" + (f"&d={dur_val}" if dur_val else "") + (f"&al={urllib.parse.quote(album)}" if album else ""), 'BetterLyrics'),
+            (f"https://unison.boidu.dev/lyrics?song={urllib.parse.quote(clean_title)}&artist={urllib.parse.quote(clean_artist)}" + (f"&duration={dur_val}" if dur_val else "") + (f"&album={urllib.parse.quote(album)}" if album else ""), 'Unison'),
+        ]
+        for url, src in endpoints:
+            try:
+                r = requests.get(url, timeout=4.5, headers=hdrs)
+                if r.status_code != 200:
+                    continue
+                ct = r.headers.get('content-type', '')
+                ttml_raw = None
+                lrc_raw = None
+                if 'json' in ct or r.text.strip().startswith('{'):
+                    j = r.json()
+                    ttml_raw = j.get('ttml') or (j.get('data') or {}).get('ttml') if isinstance(j, dict) else None
+                    lrc_raw = j.get('lyrics') or j.get('syncedLyrics') if isinstance(j, dict) else None
+                else:
+                    body = r.text
+                    if '<tt' in body or '<p ' in body:
+                        ttml_raw = body
+                if ttml_raw:
+                    parsed = _parse_ttml_lyrics(ttml_raw)
+                    if parsed:
+                        parsed['source'] = src
+                        parsed['score'] = 3 if parsed.get('wordSynced') else 2
+                        return parsed
+                if lrc_raw:
+                    parsed = _parse_lrc_lyrics(lrc_raw)
+                    if parsed:
+                        parsed['source'] = src
+                        parsed['score'] = 3 if parsed.get('wordSynced') else 2
+                        return parsed
+            except Exception:
+                continue
+        return None
+
+    def _from_binilyrics():
+        try:
+            u = f"https://lyrics-api.binimum.org/?track={urllib.parse.quote(clean_title)}&artist={urllib.parse.quote(clean_artist)}"
+            r = requests.get(u, timeout=4, headers=hdrs)
+            if r.status_code != 200:
+                return None
+            j = r.json()
+            results = j.get('results') or []
+            for item in results[:2]:
+                lu = item.get('lyricsUrl')
+                if not lu:
+                    continue
+                if lu.startswith('/'):
+                    lu = 'https://lyrics-api.binimum.org' + lu
+                tr = requests.get(lu, timeout=4, headers=hdrs)
+                if tr.status_code == 200:
+                    parsed = _parse_ttml_lyrics(tr.text) or _parse_lrc_lyrics(tr.text)
+                    if parsed:
+                        parsed['source'] = 'Apple/TTML'
+                        parsed['score'] = 3 if parsed.get('wordSynced') else 2
+                        return parsed
+        except Exception:
+            pass
+        return None
+
+    try:
+        candidates = []
+        with concurrent.futures.ThreadPoolExecutor(max_workers=5) as ex:
+            futs = [
+                ex.submit(_from_lyricsplus, 'https://lyricsplus.binimum.org'),
+                ex.submit(_from_lyricsplus, 'https://lyricsplus.prjktla.my.id'),
+                ex.submit(_from_better_or_unison),
+                ex.submit(_from_binilyrics),
+                ex.submit(_from_lrclib),
+            ]
+            for f in futs:
+                try:
+                    res = f.result(timeout=5.2)
+                    if res and res.get('lyrics'):
+                        candidates.append(res)
+                except Exception:
+                    pass
+
+        if candidates:
+            candidates.sort(key=lambda c: c.get('score', 0), reverse=True)
+            best = candidates[0]
+            payload = {
+                'success': True,
+                'lyrics': best['lyrics'],
+                'isSynced': bool(best.get('synced')),
+                'synced': bool(best.get('synced')),
+                'wordSynced': bool(best.get('wordSynced')),
+                'lines': best.get('lines') or [],
+                'plain': best.get('plain') or best['lyrics'],
+                'source': best.get('source', 'Synced')
+            }
+            _lyrics_cache[cache_key] = {'time': now, 'payload': payload}
+            return jsonify(payload)
     except Exception as e:
-        print(f"Lyrics fetch error: {e}")
+        print(f"Lyrics pipeline error: {e}")
+
     return jsonify({'success': False, 'error': 'Lyrics not found.'})
 
 # ================= FREE JIOSAAVN MUSIC STREAMING API & USER LIBRARY =================
@@ -2515,14 +2886,26 @@ def _normalize_music_title(title):
 def _parse_saavn_item(item):
     enc = item.get('encrypted_media_url')
     media_url = decrypt_saavn_url(enc) if enc else item.get('media_preview_url')
-    img = (item.get('image') or '').replace('150x150.jpg', '500x500.jpg').replace('http://', 'https://')
+    img = (item.get('image') or '').replace('150x150.jpg', '500x500.jpg').replace('50x50.jpg', '500x500.jpg').replace('http://', 'https://')
+    raw_artists = clean_saavn_text(item.get('singers') or item.get('primary_artists') or item.get('music'))
+    artist_ids = [aid.strip() for aid in str(item.get('primary_artists_id') or '').split(',') if aid.strip()]
+    artist_names = [a.strip() for a in raw_artists.split(',') if a.strip()]
+    artists_list = []
+    for idx, nm in enumerate(artist_names[:4]):
+        artists_list.append({'name': nm, 'id': artist_ids[idx] if idx < len(artist_ids) else ''})
+    if not artists_list and raw_artists:
+        artists_list = [{'name': raw_artists, 'id': artist_ids[0] if artist_ids else ''}]
     return {
         'id': str(item.get('id')),
         'title': clean_saavn_text(item.get('song') or item.get('title')),
-        'artist': clean_saavn_text(item.get('singers') or item.get('primary_artists') or item.get('music')),
+        'artist': raw_artists,
+        'artists': artists_list,
+        'artist_id': artist_ids[0] if artist_ids else '',
         'album': clean_saavn_text(item.get('album')),
+        'album_id': str(item.get('albumid') or ''),
         'year': item.get('year', ''),
         'duration': int(item.get('duration') or 0),
+        'explicit': str(item.get('explicit_content') or '0') == '1',
         'cover_url': img,
         'audio_url': media_url,
         'has_video': False,
@@ -3531,6 +3914,470 @@ def handle_user_music_library():
         finally:
             cur.close()
             conn.close()
+
+# ================= INDIA-FIRST BROWSE, SEARCH ALL, ARTIST HERO & ALBUM API =================
+_home_india_cache = {}
+_explore_india_cache = {}
+_search_all_cache = {}
+_artist_detail_cache = {}
+_album_detail_cache = {}
+
+FEATURED_INDIA_ARTISTS = [
+    {'id': '459320', 'name': 'Arijit Singh', 'subtitle': 'Artist · Bollywood', 'image': 'https://c.saavncdn.com/artists/Arijit_Singh_004_20241118063717_500x500.jpg'},
+    {'id': '455663', 'name': 'Anirudh Ravichander', 'subtitle': 'Artist · Kollywood & Pan-India', 'image': 'https://c.saavncdn.com/artists/Anirudh_Ravichander_002_20240108090935_500x500.jpg'},
+    {'id': '456323', 'name': 'Pritam', 'subtitle': 'Artist · Bollywood', 'image': 'https://c.saavncdn.com/artists/Pritam_Chakraborty_005_20200826133235_500x500.jpg'},
+    {'id': '455130', 'name': 'Shreya Ghoshal', 'subtitle': 'Artist · Indian Playback', 'image': 'https://c.saavncdn.com/artists/Shreya_Ghoshal_007_20241101074144_500x500.jpg'},
+    {'id': '455125', 'name': 'A.R. Rahman', 'subtitle': 'Artist · Maestro', 'image': 'https://c.saavncdn.com/artists/AR_Rahman_006_20240920073355_500x500.jpg'},
+    {'id': '881158', 'name': 'Diljit Dosanjh', 'subtitle': 'Artist · Punjabi Pop', 'image': 'https://c.saavncdn.com/artists/Diljit_Dosanjh_006_20240909100939_500x500.jpg'},
+    {'id': '702452', 'name': 'Karan Aujla', 'subtitle': 'Artist · Punjabi Hip-Hop', 'image': 'https://c.saavncdn.com/artists/Karan_Aujla_004_20240404103736_500x500.jpg'},
+    {'id': '464932', 'name': 'Sachin-Jigar', 'subtitle': 'Artist · Bollywood Duo', 'image': 'https://c.saavncdn.com/artists/Sachin_Jigar_003_20251222093820_500x500.jpg'},
+    {'id': '1647093', 'name': 'Anuv Jain', 'subtitle': 'Artist · Indian Indie', 'image': 'https://c.saavncdn.com/artists/Anuv_Jain_003_20240920110620_500x500.jpg'},
+    {'id': '455782', 'name': 'Sid Sriram', 'subtitle': 'Artist · South Soul', 'image': 'https://c.saavncdn.com/artists/Sid_Sriram_005_20240425180600_500x500.jpg'},
+]
+
+INDIA_CURATED_STATIONS = [
+    {'id': '1134543272', 'title': 'Bollywood Hitlist', 'subtitle': 'India Top 50 · Hindi', 'cover_url': 'https://c.saavncdn.com/artists/Arijit_Singh_004_20241118063717_500x500.jpg', 'tag': 'HINDI', 'query': 'latest bollywood hits'},
+    {'id': '1134548194', 'title': 'India Superhits Top 50', 'subtitle': 'All-India Trending Now', 'cover_url': 'https://c.saavncdn.com/artists/Sachin_Jigar_003_20251222093820_500x500.jpg', 'tag': 'TOP 50', 'query': 'india superhits'},
+    {'id': '107605145', 'title': 'Indian Indie & Chill', 'subtitle': 'Anuv Jain, Prateek Kuhad, Mitraz', 'cover_url': 'https://c.saavncdn.com/artists/Anuv_Jain_003_20240920110620_500x500.jpg', 'tag': 'INDIE', 'query': 'anuv jain hindi indie'},
+    {'id': '158221835', 'title': 'Tollywood Hot Hits', 'subtitle': 'Telugu Chartbusters', 'cover_url': 'https://c.saavncdn.com/artists/Sid_Sriram_005_20240425180600_500x500.jpg', 'tag': 'TELUGU', 'query': 'telugu latest hits thaman'},
+    {'id': '804291326', 'title': 'Kollywood Club Hits', 'subtitle': 'Anirudh & Tamil Anthems', 'cover_url': 'https://c.saavncdn.com/artists/Anirudh_Ravichander_002_20240108090935_500x500.jpg', 'tag': 'TAMIL', 'query': 'anirudh tamil superhits'},
+    {'id': '902306817', 'title': 'Punjabi 101 · Desi Bass', 'subtitle': 'Diljit, Karan Aujla, Shubh', 'cover_url': 'https://c.saavncdn.com/artists/Karan_Aujla_004_20240404103736_500x500.jpg', 'tag': 'PUNJABI', 'query': 'karan aujla diljit dosanjh'},
+]
+
+INDIA_MOOD_TILES = [
+    {'id': 'hindi_hits', 'title': 'Bollywood', 'subtitle': 'Hindi Superhits & Romance', 'color': '#C94B4B', 'query': 'latest bollywood romantic hits 2025', 'pid': '1134543272'},
+    {'id': 'telugu_hits', 'title': 'Tollywood', 'subtitle': 'Telugu Mass & Melodies', 'color': '#D47B2B', 'query': 'telugu superhit songs', 'pid': '158221835'},
+    {'id': 'tamil_hits', 'title': 'Kollywood', 'subtitle': 'Anirudh, Rahman & Ilaiyaraaja', 'color': '#7A4BC9', 'query': 'anirudh tamil hits', 'pid': '804291326'},
+    {'id': 'punjabi_hits', 'title': 'Punjabi & Desi Pop', 'subtitle': 'Diljit, Karan Aujla, AP Dhillon', 'color': '#2B9367', 'query': 'karan aujla punjabi hits', 'pid': '902306817'},
+    {'id': 'indian_indie', 'title': 'Indie India', 'subtitle': 'Anuv Jain, Mitraz, When Chai Met Toast', 'color': '#2A7CA3', 'query': 'anuv jain mitraz indie', 'pid': '107605145'},
+    {'id': 'desi_hiphop', 'title': 'Desi Hip-Hop', 'subtitle': 'Divine, Krsna, Seedhe Maut, Raftaar', 'color': '#4F55C9', 'query': 'divine seedhe maut krsna', 'pid': ''},
+    {'id': 'sufi_soul', 'title': 'Sufi & Ghazals', 'subtitle': 'Nusrat, Rahat Fateh, AR Rahman', 'color': '#8C5E3C', 'query': 'sufi bollywood a r rahman', 'pid': ''},
+    {'id': 'lofi_india', 'title': 'Indian Lo-Fi & Study', 'subtitle': 'Midnight Hostel Focus Beats', 'color': '#46617A', 'query': 'hindi lofi chill beats', 'pid': ''},
+]
+
+def _saavn_image(url):
+    if not url:
+        return ''
+    return str(url).replace('150x150.jpg', '500x500.jpg').replace('50x50.jpg', '500x500.jpg').replace('http://', 'https://')
+
+@app.route('/api/music/home_india', methods=['GET'])
+def get_music_home_india():
+    now = time.time()
+    seed_artists = (request.args.get('seed_artists') or '').strip()
+    refresh = request.args.get('refresh') == '1'
+    cache_key = f"home_in_{seed_artists[:40]}"
+    if not refresh and cache_key in _home_india_cache and now - _home_india_cache[cache_key]['time'] < 900:
+        return jsonify(_home_india_cache[cache_key]['data'])
+
+    try:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
+            f_top = ex.submit(fetch_jiosaavn_playlist_tracks, '1134543272', 24)
+            f_all_in = ex.submit(fetch_jiosaavn_playlist_tracks, '1134548194', 20)
+            f_indie = ex.submit(fetch_jiosaavn_playlist_tracks, '107605145', 16)
+            f_telugu = ex.submit(fetch_artist_catalog_tracks, 'telugu latest superhit', 14)
+            f_tamil = ex.submit(fetch_artist_catalog_tracks, 'anirudh tamil hits', 14)
+            f_punjabi = ex.submit(fetch_jiosaavn_playlist_tracks, '902306817', 16)
+
+            top_india = f_top.result(timeout=6) or []
+            all_india = f_all_in.result(timeout=6) or []
+            indie_tracks = f_indie.result(timeout=6) or []
+            telugu_tracks = f_telugu.result(timeout=6) or []
+            tamil_tracks = f_tamil.result(timeout=6) or []
+            punjabi_tracks = f_punjabi.result(timeout=6) or []
+
+        def _cover_of(lst, fallback):
+            for t in lst:
+                if t.get('cover_url'):
+                    return t['cover_url']
+            return fallback
+
+        stations = []
+        station_covers = {
+            '1134543272': _cover_of(top_india, INDIA_CURATED_STATIONS[0]['cover_url']),
+            '1134548194': _cover_of(all_india, INDIA_CURATED_STATIONS[1]['cover_url']),
+            '107605145': _cover_of(indie_tracks, INDIA_CURATED_STATIONS[2]['cover_url']),
+            '158221835': _cover_of(telugu_tracks, INDIA_CURATED_STATIONS[3]['cover_url']),
+            '804291326': _cover_of(tamil_tracks, INDIA_CURATED_STATIONS[4]['cover_url']),
+            '902306817': _cover_of(punjabi_tracks, INDIA_CURATED_STATIONS[5]['cover_url']),
+        }
+        for st in INDIA_CURATED_STATIONS:
+            st_copy = dict(st)
+            st_copy['cover_url'] = station_covers.get(st['id'], st['cover_url'])
+            stations.append(st_copy)
+
+        payload = {
+            'success': True,
+            'country': 'IN',
+            'topSongs': top_india or all_india,
+            'newDrops': all_india[:16] if all_india else top_india[:16],
+            'shelves': [
+                {'id': 'indie_in', 'title': 'Indian Indie & Midnight Chill', 'layout': 'square', 'tracks': indie_tracks[:12]},
+                {'id': 'south_telugu', 'title': 'Tollywood Hot Hits · Telugu', 'layout': 'square', 'tracks': telugu_tracks[:12]},
+                {'id': 'south_tamil', 'title': 'Kollywood Anthems · Tamil', 'layout': 'square', 'tracks': tamil_tracks[:12]},
+                {'id': 'punjabi_in', 'title': 'Punjabi & Desi Hip-Hop', 'layout': 'square', 'tracks': punjabi_tracks[:12]},
+            ],
+            'stations': stations,
+            'artists': FEATURED_INDIA_ARTISTS,
+            'moods': INDIA_MOOD_TILES
+        }
+        _home_india_cache[cache_key] = {'time': now, 'data': payload}
+        return jsonify(payload)
+    except Exception as e:
+        print(f"home_india error: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+@app.route('/api/music/explore_india', methods=['GET'])
+def get_music_explore_india():
+    now = time.time()
+    if 'data' in _explore_india_cache and now - _explore_india_cache['time'] < 1200:
+        return jsonify(_explore_india_cache['data'])
+    try:
+        hdrs = {'User-Agent': 'Mozilla/5.0'}
+        def _fetch_albums_india():
+            out = []
+            for q in ['latest hindi albums 2025', 'telugu new movie songs', 'tamil new hits anirudh']:
+                try:
+                    u = f"https://www.jiosaavn.com/api.php?__call=search.getAlbumResults&_format=json&_marker=0&cc=in&p=1&n=8&q={urllib.parse.quote(q)}"
+                    r = requests.get(u, headers=hdrs, timeout=4).json()
+                    for al in r.get('results', []):
+                        aid = str(al.get('id') or al.get('albumid') or '')
+                        if not aid:
+                            continue
+                        out.append({
+                            'kind': 'album',
+                            'id': aid,
+                            'title': clean_saavn_text(al.get('title') or al.get('name')),
+                            'subtitle': clean_saavn_text(al.get('music') or al.get('primary_artists') or 'Album'),
+                            'year': str(al.get('year') or ''),
+                            'cover_url': _saavn_image(al.get('image'))
+                        })
+                except Exception:
+                    pass
+            seen = set()
+            uniq = []
+            for a in out:
+                if a['id'] not in seen:
+                    seen.add(a['id'])
+                    uniq.append(a)
+            return uniq[:16]
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
+            f_chart = ex.submit(fetch_jiosaavn_playlist_tracks, '1134548194', 25)
+            f_bolly = ex.submit(fetch_jiosaavn_playlist_tracks, '1134543272', 20)
+            f_albums = ex.submit(_fetch_albums_india)
+            charts = f_chart.result(timeout=6) or []
+            bolly = f_bolly.result(timeout=6) or []
+            albums = f_albums.result(timeout=6) or []
+
+        payload = {
+            'success': True,
+            'country': 'IN',
+            'charts': charts,
+            'trendingHindi': bolly,
+            'newAlbums': albums,
+            'stations': INDIA_CURATED_STATIONS,
+            'moods': INDIA_MOOD_TILES,
+            'artists': FEATURED_INDIA_ARTISTS
+        }
+        _explore_india_cache['time'] = now
+        _explore_india_cache['data'] = payload
+        return jsonify(payload)
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+@app.route('/api/music/search_all', methods=['GET'])
+def search_music_all():
+    query = (request.args.get('q') or '').strip()
+    if not query:
+        return jsonify({'success': False, 'error': 'Query q required'})
+    now = time.time()
+    ck = query.lower()
+    if ck in _search_all_cache and now - _search_all_cache[ck]['time'] < 1800:
+        return jsonify(_search_all_cache[ck]['data'])
+
+    hdrs = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}
+
+    def _songs():
+        try:
+            u = f"https://www.jiosaavn.com/api.php?__call=search.getResults&_format=json&_marker=0&cc=in&p=1&n=20&q={urllib.parse.quote(query)}"
+            r = requests.get(u, headers=hdrs, timeout=5).json()
+            return [_parse_saavn_item(it) for it in r.get('results', []) if it.get('id')]
+        except Exception:
+            return []
+
+    def _albums():
+        try:
+            u = f"https://www.jiosaavn.com/api.php?__call=search.getAlbumResults&_format=json&_marker=0&cc=in&p=1&n=10&q={urllib.parse.quote(query)}"
+            r = requests.get(u, headers=hdrs, timeout=5).json()
+            out = []
+            for al in r.get('results', []):
+                aid = str(al.get('id') or al.get('albumid') or '')
+                if not aid:
+                    continue
+                out.append({
+                    'kind': 'album',
+                    'id': aid,
+                    'title': clean_saavn_text(al.get('title') or al.get('name')),
+                    'artist': clean_saavn_text(al.get('music') or al.get('primary_artists') or ''),
+                    'subtitle': f"Album · {al.get('year')}" if al.get('year') else 'Album',
+                    'year': str(al.get('year') or ''),
+                    'cover_url': _saavn_image(al.get('image'))
+                })
+            return out
+        except Exception:
+            return []
+
+    def _artists():
+        try:
+            u = f"https://www.jiosaavn.com/api.php?__call=search.getArtistResults&_format=json&_marker=0&cc=in&p=1&n=10&q={urllib.parse.quote(query)}"
+            r = requests.get(u, headers=hdrs, timeout=5).json()
+            out = []
+            for ar in r.get('results', []):
+                aid = str(ar.get('id') or '')
+                name = clean_saavn_text(ar.get('name') or ar.get('title'))
+                if not name:
+                    continue
+                out.append({
+                    'kind': 'artist',
+                    'id': aid or name,
+                    'name': name,
+                    'title': name,
+                    'subtitle': 'Artist',
+                    'image': _saavn_image(ar.get('image')),
+                    'cover_url': _saavn_image(ar.get('image'))
+                })
+            return out
+        except Exception:
+            return []
+
+    def _playlists():
+        try:
+            u = f"https://www.jiosaavn.com/api.php?__call=search.getPlaylistResults&_format=json&_marker=0&cc=in&p=1&n=8&q={urllib.parse.quote(query)}"
+            r = requests.get(u, headers=hdrs, timeout=5).json()
+            out = []
+            for pl in r.get('results', []):
+                pid = str(pl.get('listid') or pl.get('id') or '')
+                if not pid:
+                    continue
+                out.append({
+                    'kind': 'playlist',
+                    'id': pid,
+                    'title': clean_saavn_text(pl.get('listname') or pl.get('title')),
+                    'subtitle': clean_saavn_text(pl.get('subtitle') or 'Playlist'),
+                    'cover_url': _saavn_image(pl.get('image'))
+                })
+            return out
+        except Exception:
+            return []
+
+    try:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
+            fs = ex.submit(_songs)
+            fa = ex.submit(_albums)
+            far = ex.submit(_artists)
+            fpl = ex.submit(_playlists)
+            songs = fs.result(timeout=6)
+            albums = fa.result(timeout=6)
+            artists = far.result(timeout=6)
+            playlists = fpl.result(timeout=6)
+
+        top = []
+        if artists:
+            top.append({**artists[0], 'badge': 'Artist'})
+        if songs:
+            top.append({**songs[0], 'kind': 'song', 'badge': 'Song'})
+        if albums:
+            top.append({**albums[0], 'badge': 'Album'})
+        if len(songs) > 1 and len(top) < 6:
+            for s in songs[1:4]:
+                top.append({**s, 'kind': 'song'})
+
+        payload = {
+            'success': True,
+            'query': query,
+            'top': top[:6],
+            'songs': songs,
+            'albums': albums,
+            'artists': artists,
+            'playlists': playlists,
+            'results': songs
+        }
+        _search_all_cache[ck] = {'time': now, 'data': payload}
+        return jsonify(payload)
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+@app.route('/api/music/artist', methods=['GET'])
+def get_music_artist():
+    artist_id = (request.args.get('id') or '').strip()
+    artist_name = (request.args.get('name') or '').strip()
+    if not artist_id and not artist_name:
+        return jsonify({'success': False, 'error': 'id or name required'}), 400
+    now = time.time()
+    ck = f"{artist_id}::{artist_name.lower()}"
+    if ck in _artist_detail_cache and now - _artist_detail_cache[ck]['time'] < 1800:
+        return jsonify(_artist_detail_cache[ck]['data'])
+
+    hdrs = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}
+    name_out = artist_name
+    image_out = ''
+    top_songs = []
+    albums = []
+    singles = []
+    similar = []
+    is_verified = True
+
+    try:
+        # Step 1: If only name is known or id looks non-numeric, resolve artistId via JioSaavn search
+        if (not artist_id or not artist_id.isdigit()) and artist_name:
+            try:
+                su = f"https://www.jiosaavn.com/api.php?__call=search.getArtistResults&_format=json&_marker=0&cc=in&p=1&n=3&q={urllib.parse.quote(artist_name)}"
+                sr = requests.get(su, headers=hdrs, timeout=4).json()
+                ares = sr.get('results', [])
+                if ares:
+                    artist_id = str(ares[0].get('id') or '')
+                    name_out = clean_saavn_text(ares[0].get('name')) or name_out
+                    image_out = _saavn_image(ares[0].get('image'))
+            except Exception:
+                pass
+
+        # Step 2: Fetch full JioSaavn artist page details when artist_id is available
+        if artist_id and artist_id.isdigit():
+            try:
+                au = f"https://www.jiosaavn.com/api.php?__call=artist.getArtistPageDetails&_format=json&_marker=0&cc=in&artistId={artist_id}&n_song=30&n_album=20"
+                ar = requests.get(au, headers=hdrs, timeout=6).json()
+                name_out = clean_saavn_text(ar.get('name')) or name_out
+                image_out = _saavn_image(ar.get('image')) or image_out
+                is_verified = bool(ar.get('isVerified', True))
+                raw_songs = (ar.get('topSongs') or {}).get('songs') if isinstance(ar.get('topSongs'), dict) else (ar.get('topSongs') or [])
+                if isinstance(raw_songs, list):
+                    top_songs = [_parse_saavn_item(it) for it in raw_songs if it.get('id')]
+                raw_albums = (ar.get('topAlbums') or {}).get('albums') if isinstance(ar.get('topAlbums'), dict) else (ar.get('topAlbums') or [])
+                if isinstance(raw_albums, list):
+                    for al in raw_albums:
+                        aid = str(al.get('albumid') or al.get('id') or '')
+                        if not aid:
+                            continue
+                        obj = {
+                            'kind': 'album',
+                            'id': aid,
+                            'title': clean_saavn_text(al.get('title') or al.get('name')),
+                            'subtitle': f"Album · {al.get('year')}" if al.get('year') else 'Album',
+                            'year': str(al.get('year') or ''),
+                            'cover_url': _saavn_image(al.get('image'))
+                        }
+                        if str(al.get('song_count') or '') == '1':
+                            obj['subtitle'] = f"Single · {al.get('year')}" if al.get('year') else 'Single'
+                            singles.append(obj)
+                        else:
+                            albums.append(obj)
+                raw_sim = ar.get('similarArtists') or []
+                if isinstance(raw_sim, list):
+                    for sa in raw_sim[:10]:
+                        similar.append({
+                            'kind': 'artist',
+                            'id': str(sa.get('id') or sa.get('name') or ''),
+                            'name': clean_saavn_text(sa.get('name')),
+                            'subtitle': 'Artist',
+                            'image': _saavn_image(sa.get('image_url') or sa.get('image'))
+                        })
+            except Exception:
+                pass
+
+        # Step 3: Fallback track search if top_songs empty
+        if not top_songs and (name_out or artist_id):
+            q_name = name_out or artist_id
+            top_songs = fetch_artist_catalog_tracks(q_name, 16)
+            if not image_out and top_songs:
+                image_out = top_songs[0].get('cover_url', '')
+
+        # Build Latest Release card matching the reference screenshot ("Single · YYYY" + cover + subtitle)
+        latest_release = None
+        if top_songs:
+            newest = sorted(top_songs, key=lambda x: str(x.get('year') or '0'), reverse=True)[0]
+            latest_release = {
+                'id': newest.get('album_id') or newest.get('id'),
+                'track': newest,
+                'title': newest.get('title'),
+                'eyebrow': f"Single · {newest.get('year')}" if newest.get('year') else 'Latest Release',
+                'subtitle': f"Recent Single · {newest.get('artist') or name_out}",
+                'cover_url': newest.get('cover_url') or image_out,
+                'is_album': bool(newest.get('album_id'))
+            }
+        elif singles or albums:
+            rel = (singles + albums)[0]
+            latest_release = {
+                'id': rel['id'],
+                'title': rel['title'],
+                'eyebrow': rel['subtitle'],
+                'subtitle': name_out,
+                'cover_url': rel['cover_url'],
+                'is_album': True
+            }
+
+        payload = {
+            'success': True,
+            'artist': {
+                'id': artist_id or name_out,
+                'name': name_out or 'Artist',
+                'subtitle': 'Artist',
+                'verified': is_verified,
+                'image': image_out,
+                'latestRelease': latest_release,
+                'topSongs': top_songs[:20],
+                'albums': albums[:14],
+                'singles': singles[:14],
+                'similarArtists': similar[:10]
+            }
+        }
+        _artist_detail_cache[ck] = {'time': now, 'data': payload}
+        return jsonify(payload)
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+@app.route('/api/music/album', methods=['GET'])
+def get_music_album():
+    album_id = (request.args.get('id') or '').strip()
+    title_hint = (request.args.get('title') or '').strip()
+    if not album_id and not title_hint:
+        return jsonify({'success': False, 'error': 'id required'}), 400
+    now = time.time()
+    ck = f"{album_id}::{title_hint.lower()}"
+    if ck in _album_detail_cache and now - _album_detail_cache[ck]['time'] < 1800:
+        return jsonify(_album_detail_cache[ck]['data'])
+
+    hdrs = {'User-Agent': 'Mozilla/5.0'}
+    try:
+        data = {}
+        if album_id and album_id.isdigit():
+            u = f"https://www.jiosaavn.com/api.php?__call=content.getAlbumDetails&_format=json&_marker=0&cc=in&albumid={album_id}"
+            data = requests.get(u, headers=hdrs, timeout=6).json()
+        raw_songs = data.get('songs') or []
+        tracks = [_parse_saavn_item(it) for it in raw_songs if it.get('id')]
+        if not tracks and title_hint:
+            tracks = fetch_artist_catalog_tracks(title_hint, 12)
+        total_sec = sum(t.get('duration', 0) for t in tracks)
+        mins = total_sec // 60
+        cover = _saavn_image(data.get('image')) or (tracks[0]['cover_url'] if tracks else '')
+        year = str(data.get('year') or (tracks[0].get('year') if tracks else ''))
+        payload = {
+            'success': True,
+            'album': {
+                'id': album_id or (tracks[0]['album_id'] if tracks else title_hint),
+                'title': clean_saavn_text(data.get('title') or data.get('name')) or title_hint or 'Album',
+                'artist': clean_saavn_text(data.get('primary_artists') or data.get('music')) or (tracks[0]['artist'] if tracks else ''),
+                'artist_id': str((data.get('primary_artists_id') or '').split(',')[0].strip()) or (tracks[0].get('artist_id', '') if tracks else ''),
+                'subtitle': f"Album · {year}" if year else 'Album',
+                'meta': f"{len(tracks)} song{'s' if len(tracks)!=1 else ''}" + (f" · {mins} min" if mins > 0 else ''),
+                'year': year,
+                'cover_url': cover,
+                'tracks': tracks
+            }
+        }
+        _album_detail_cache[ck] = {'time': now, 'data': payload}
+        return jsonify(payload)
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
 
 # Automatic background video matcher for all streaming & online music
 _video_match_cache = {}

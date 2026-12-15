@@ -198,12 +198,11 @@ def _telemetry_payload() -> Dict[str, Any]:
 
 
 INDIAN_FALLBACK_IPS = [
-    "106.51.72.18",    # Jio Bangalore/Chennai
     "49.37.12.34",     # Airtel Broadband Chennai
-    "103.4.221.143",   # SRM Campus Subnet
     "14.139.183.18",   # ERNET SRM Chennai
     "117.193.45.67",   # BSNL Chennai
-    "157.49.12.89",    # Jio Mobile Tamil Nadu
+    "122.164.82.41",   # Airtel Tamil Nadu
+    "223.186.44.19",   # Jio Broadband
 ]
 INDIAN_FIRST_OCTETS = {"14", "27", "49", "103", "106", "117", "122", "125", "139", "157", "182", "183", "202", "203", "223"}
 
@@ -358,6 +357,13 @@ class SRMPortalSession:
             if extract_and_apply_f5_cookie(self.session, r.text or ""):
                 r = self.session.get(LOGIN_URL, timeout=12)
             text = r.text or ""
+            # SRM switched youLogin.jsp to Google Sign-In only on Dec 15, 2026; fallback to legacy LoginServlet form if missing
+            if "SCaptchaServlet" not in text and ("g_id_onload" in text or "/slogin" in text):
+                print("[PORTAL] youLogin.jsp is Google SSO only; trying LoginServlet?action=login", flush=True)
+                r_leg = self.session.get(LOGIN_SERVLET + "?action=login", headers={"Referer": LOGIN_URL}, timeout=12)
+                if r_leg.status_code == 200 and "SCaptchaServlet" in (r_leg.text or ""):
+                    r = r_leg
+                    text = r_leg.text or ""
             self.last_body = text
             self.last_status = r.status_code
             return self._parse_login_page_and_fetch_captcha(text, r.status_code)
