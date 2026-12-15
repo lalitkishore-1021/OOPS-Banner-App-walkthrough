@@ -6716,7 +6716,7 @@
     <!-- SRM MUSIC LOUNGE HOST (Embedded BitChord Web App) -->
     <style id="srm-music-shell-styles">
         body.in-music-lounge {
-            background: #0f0f0f !important;
+            background: #000000 !important;
             overflow: hidden !important;
         }
         body.in-music-lounge .site-header,
@@ -6741,7 +6741,7 @@
             height: 100dvh !important;
             margin: 0 !important;
             padding: 0 !important;
-            background: #0f0f0f !important;
+            background: #000000 !important;
             overflow: hidden !important;
             z-index: 999 !important;
             animation: none !important;
@@ -6755,7 +6755,7 @@
             width: 100%;
             height: 100%;
             border: 0;
-            background: #0f0f0f;
+            background: #000000;
         }
         body.in-music-lounge #levyra-bottom-dock.levyra-bottom-dock,
         #levyra-bottom-dock.levyra-bottom-dock { display: none !important; }
@@ -13106,6 +13106,10 @@
 
         function exitMusicLounge() {
             document.body.classList.remove('in-music-lounge');
+            if (typeof setHostChromeColors === 'function') setHostChromeColors('#000000', '#000000');
+            if (document.fullscreenElement) {
+                try { document.exitFullscreen().catch(() => {}); } catch (e) {}
+            }
             const dock = document.getElementById('levyra-bottom-dock');
             if (dock) dock.style.display = 'none';
             const uploadModal = document.getElementById('musicSubmitModal');
@@ -17803,10 +17807,36 @@ function checkAndShowHolidayBanner(viewId) {
             }
         }
 
+        function setHostChromeColors(topColor, navColor) {
+            const top = topColor || '#000000';
+            const nav = navColor || top;
+            document.querySelectorAll('meta[name="theme-color"]').forEach(m => m.setAttribute('content', top));
+            let navMeta = document.querySelector('meta[name="navigation-bar-color"]');
+            if (!navMeta) {
+                navMeta = document.createElement('meta');
+                navMeta.name = 'navigation-bar-color';
+                document.head.appendChild(navMeta);
+            }
+            navMeta.setAttribute('content', nav);
+        }
+
         window.addEventListener('message', (event) => {
-            if (event.origin !== window.location.origin) return;
-            if (event.data && event.data.type === 'srm-hub:exit' && typeof exitMusicLounge === 'function') {
+            if (event.origin !== window.location.origin || !event.data) return;
+            if (event.data.type === 'srm-hub:exit' && typeof exitMusicLounge === 'function') {
                 exitMusicLounge();
+            } else if (event.data.type === 'srm-hub:theme-color') {
+                setHostChromeColors(event.data.color || '#000000', event.data.navColor || event.data.color || '#000000');
+            } else if (event.data.type === 'srm-hub:fullscreen') {
+                const target = document.getElementById('music-view') || document.documentElement;
+                try {
+                    if (event.data.active === false) {
+                        if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+                    } else if (!document.fullscreenElement && target && target.requestFullscreen) {
+                        target.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+                    } else if (document.fullscreenElement && event.data.toggle !== false) {
+                        document.exitFullscreen().catch(() => {});
+                    }
+                } catch (e) {}
             }
         });
         let _landingTimers = [];

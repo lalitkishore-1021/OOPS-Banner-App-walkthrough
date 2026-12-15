@@ -5,46 +5,51 @@
     <script>
       try {
         var t = localStorage.getItem('bitchord:theme');
-        // Dark unless the listener chose otherwise; "system" follows the OS.
         if (t === 'system') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
         else if (t !== 'light') t = 'dark';
         document.documentElement.dataset.theme = t;
       } catch {}
     </script>
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1f1f1f" />
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
-    <title>BitChord</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#000000" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#000000" />
+    <meta name="navigation-bar-color" content="#000000" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <title>SRM Music</title>
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
-    <!-- DM Sans is the app's typeface (web/docs/apple-music-dom.md, "Font"). -->
+    <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..800;1,9..40,400..800&display=swap"
     />
-    <script type="module" crossorigin src="/music-app/assets/index-Dg8CvKsm.js"></script>
+    <script type="module" crossorigin src="/music-app/assets/index-Cn5oyWev.js"></script>
     <link rel="modulepreload" crossorigin href="/music-app/assets/rolldown-runtime-COiEfhsA.js">
     <link rel="modulepreload" crossorigin href="/music-app/assets/react-Dm4kInid.js">
     <link rel="modulepreload" crossorigin href="/music-app/assets/useExtension-B_ez-rZk.js">
     <link rel="modulepreload" crossorigin href="/music-app/assets/preload-helper-DQiujZfJ.js">
     <link rel="modulepreload" crossorigin href="/music-app/assets/bridge-BQZBIOIS.js">
     <link rel="modulepreload" crossorigin href="/music-app/assets/trackLog-CyDXzvcu.js">
-    <link rel="modulepreload" crossorigin href="/music-app/assets/innertube-D1mWawVz.js">
+    <link rel="modulepreload" crossorigin href="/music-app/assets/innertube-CcU7QLdE.js">
     <link rel="modulepreload" crossorigin href="/music-app/assets/react-dom-DZJON9t6.js">
     <link rel="modulepreload" crossorigin href="/music-app/assets/trackMatcher-DHI4uiRL.js">
-    <link rel="modulepreload" crossorigin href="/music-app/assets/api-CjJAJdq5.js">
+    <link rel="modulepreload" crossorigin href="/music-app/assets/api-DN_7QqY3.js">
     <link rel="modulepreload" crossorigin href="/music-app/assets/createLucideIcon-B1SVKVR3.js">
     <link rel="modulepreload" crossorigin href="/music-app/assets/copy-Bqg8_UvM.js">
     <link rel="modulepreload" crossorigin href="/music-app/assets/builder-Ch2mi_rN.js">
     <link rel="modulepreload" crossorigin href="/music-app/assets/format-CzlEZsn6.js">
-    <link rel="modulepreload" crossorigin href="/music-app/assets/player-Clv1VsGr.js">
-    <link rel="modulepreload" crossorigin href="/music-app/assets/canvas-CQ8RbrlM.js">
-    <link rel="modulepreload" crossorigin href="/music-app/assets/http-BSBF701i.js">
-    <link rel="stylesheet" crossorigin href="/music-app/assets/index-CCwh02j4.css">
+    <link rel="modulepreload" crossorigin href="/music-app/assets/player-DDRIw_yh.js">
+    <link rel="modulepreload" crossorigin href="/music-app/assets/canvas-ClaI_IdA.js">
+    <link rel="modulepreload" crossorigin href="/music-app/assets/http-CMkgTnQC.js">
+    <link rel="modulepreload" crossorigin href="/music-app/assets/resolver-sb7hnNm0.js">
+    <link rel="stylesheet" crossorigin href="/music-app/assets/index-DeI9qgd3.css">
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"></div>
   </body>
 </html>

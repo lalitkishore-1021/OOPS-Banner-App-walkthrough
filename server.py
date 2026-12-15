@@ -3988,6 +3988,70 @@ def _saavn_image(url):
         return ''
     return str(url).replace('150x150.jpg', '500x500.jpg').replace('50x50.jpg', '500x500.jpg').replace('http://', 'https://')
 
+def _build_india_home_payload():
+    now = time.time()
+    cache_key = "home_in_"
+    if cache_key in _home_india_cache and now - _home_india_cache[cache_key]['time'] < 900:
+        return _home_india_cache[cache_key]['data']
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
+        f_top = ex.submit(fetch_jiosaavn_playlist_tracks, '1134543272', 24)
+        f_all_in = ex.submit(fetch_jiosaavn_playlist_tracks, '1134548194', 20)
+        f_indie = ex.submit(fetch_jiosaavn_playlist_tracks, '107605145', 16)
+        f_telugu = ex.submit(fetch_artist_catalog_tracks, 'telugu latest superhit', 14)
+        f_tamil = ex.submit(fetch_artist_catalog_tracks, 'anirudh tamil hits', 14)
+        f_punjabi = ex.submit(fetch_jiosaavn_playlist_tracks, '902306817', 16)
+
+        top_india = f_top.result(timeout=6) or []
+        all_india = f_all_in.result(timeout=6) or []
+        indie_tracks = f_indie.result(timeout=6) or []
+        telugu_tracks = f_telugu.result(timeout=6) or []
+        tamil_tracks = f_tamil.result(timeout=6) or []
+        punjabi_tracks = f_punjabi.result(timeout=6) or []
+
+    used_covs = set()
+    def _unique_cover(lst, fallback):
+        for t in lst:
+            u = t.get('cover_url')
+            if u and u not in used_covs:
+                used_covs.add(u)
+                return u
+        for t in lst:
+            if t.get('cover_url'):
+                return t['cover_url']
+        return fallback
+
+    stations = []
+    station_covers = {
+        '1134543272': _unique_cover(top_india, INDIA_CURATED_STATIONS[0]['cover_url']),
+        '1134548194': _unique_cover(all_india, INDIA_CURATED_STATIONS[1]['cover_url']),
+        '107605145': _unique_cover(indie_tracks, INDIA_CURATED_STATIONS[2]['cover_url']),
+        '158221835': _unique_cover(telugu_tracks, INDIA_CURATED_STATIONS[3]['cover_url']),
+        '804291326': _unique_cover(tamil_tracks, INDIA_CURATED_STATIONS[4]['cover_url']),
+        '902306817': _unique_cover(punjabi_tracks, INDIA_CURATED_STATIONS[5]['cover_url']),
+    }
+    for st in INDIA_CURATED_STATIONS:
+        st_copy = dict(st)
+        st_copy['cover_url'] = station_covers.get(st['id'], st['cover_url'])
+        stations.append(st_copy)
+
+    payload = {
+        'success': True,
+        'country': 'IN',
+        'topSongs': top_india or all_india,
+        'newDrops': all_india[:16] if all_india else top_india[:16],
+        'shelves': [
+            {'id': 'indie_in', 'title': 'Indian Indie & Midnight Chill', 'layout': 'square', 'tracks': indie_tracks[:12]},
+            {'id': 'south_telugu', 'title': 'Tollywood Hot Hits · Telugu', 'layout': 'square', 'tracks': telugu_tracks[:12]},
+            {'id': 'south_tamil', 'title': 'Kollywood Anthems · Tamil', 'layout': 'square', 'tracks': tamil_tracks[:12]},
+            {'id': 'punjabi_in', 'title': 'Punjabi & Desi Hip-Hop', 'layout': 'square', 'tracks': punjabi_tracks[:12]},
+        ],
+        'stations': stations,
+        'artists': FEATURED_INDIA_ARTISTS,
+        'moods': INDIA_MOOD_TILES
+    }
+    _home_india_cache[cache_key] = {'time': time.time(), 'data': payload}
+    return payload
+
 @app.route('/api/music/home_india', methods=['GET'])
 def get_music_home_india():
     now = time.time()
@@ -3998,63 +4062,8 @@ def get_music_home_india():
         return jsonify(_home_india_cache[cache_key]['data'])
 
     try:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
-            f_top = ex.submit(fetch_jiosaavn_playlist_tracks, '1134543272', 24)
-            f_all_in = ex.submit(fetch_jiosaavn_playlist_tracks, '1134548194', 20)
-            f_indie = ex.submit(fetch_jiosaavn_playlist_tracks, '107605145', 16)
-            f_telugu = ex.submit(fetch_artist_catalog_tracks, 'telugu latest superhit', 14)
-            f_tamil = ex.submit(fetch_artist_catalog_tracks, 'anirudh tamil hits', 14)
-            f_punjabi = ex.submit(fetch_jiosaavn_playlist_tracks, '902306817', 16)
-
-            top_india = f_top.result(timeout=6) or []
-            all_india = f_all_in.result(timeout=6) or []
-            indie_tracks = f_indie.result(timeout=6) or []
-            telugu_tracks = f_telugu.result(timeout=6) or []
-            tamil_tracks = f_tamil.result(timeout=6) or []
-            punjabi_tracks = f_punjabi.result(timeout=6) or []
-
-        used_covs = set()
-        def _unique_cover(lst, fallback):
-            for t in lst:
-                u = t.get('cover_url')
-                if u and u not in used_covs:
-                    used_covs.add(u)
-                    return u
-            for t in lst:
-                if t.get('cover_url'):
-                    return t['cover_url']
-            return fallback
-
-        stations = []
-        station_covers = {
-            '1134543272': _unique_cover(top_india, INDIA_CURATED_STATIONS[0]['cover_url']),
-            '1134548194': _unique_cover(all_india, INDIA_CURATED_STATIONS[1]['cover_url']),
-            '107605145': _unique_cover(indie_tracks, INDIA_CURATED_STATIONS[2]['cover_url']),
-            '158221835': _unique_cover(telugu_tracks, INDIA_CURATED_STATIONS[3]['cover_url']),
-            '804291326': _unique_cover(tamil_tracks, INDIA_CURATED_STATIONS[4]['cover_url']),
-            '902306817': _unique_cover(punjabi_tracks, INDIA_CURATED_STATIONS[5]['cover_url']),
-        }
-        for st in INDIA_CURATED_STATIONS:
-            st_copy = dict(st)
-            st_copy['cover_url'] = station_covers.get(st['id'], st['cover_url'])
-            stations.append(st_copy)
-
-        payload = {
-            'success': True,
-            'country': 'IN',
-            'topSongs': top_india or all_india,
-            'newDrops': all_india[:16] if all_india else top_india[:16],
-            'shelves': [
-                {'id': 'indie_in', 'title': 'Indian Indie & Midnight Chill', 'layout': 'square', 'tracks': indie_tracks[:12]},
-                {'id': 'south_telugu', 'title': 'Tollywood Hot Hits · Telugu', 'layout': 'square', 'tracks': telugu_tracks[:12]},
-                {'id': 'south_tamil', 'title': 'Kollywood Anthems · Tamil', 'layout': 'square', 'tracks': tamil_tracks[:12]},
-                {'id': 'punjabi_in', 'title': 'Punjabi & Desi Hip-Hop', 'layout': 'square', 'tracks': punjabi_tracks[:12]},
-            ],
-            'stations': stations,
-            'artists': FEATURED_INDIA_ARTISTS,
-            'moods': INDIA_MOOD_TILES
-        }
-        _home_india_cache[cache_key] = {'time': now, 'data': payload}
+        payload = _build_india_home_payload()
+        _home_india_cache[cache_key] = {'time': time.time(), 'data': payload}
         return jsonify(payload)
     except Exception as e:
         print(f"home_india error: {e}")
@@ -7734,6 +7743,19 @@ def bc_stream_proxy():
                         cache_ttl = 300
             except Exception:
                 pass
+        elif path == '/youtubei/v1/player':
+            try:
+                jbody = json.loads(body.decode('utf-8'))
+                vid = jbody.get('videoId') or ''
+                pctx = (jbody.get('playbackContext') or {}).get('contentPlaybackContext') or {}
+                has_reload = bool(pctx.get('reloadPlaybackContext'))
+                client_name = ((jbody.get('context') or {}).get('client') or {}).get('clientName') or ''
+                sts = str(pctx.get('signatureTimestamp') or '')
+                if vid and client_name and not has_reload:
+                    cache_key = ('POST_PLAYER', vid, client_name, sts)
+                    cache_ttl = 180
+            except Exception:
+                pass
 
     if cache_key and cache_ttl > 0:
         hit = _bc_cache_get(cache_key, cache_ttl)
@@ -8355,6 +8377,7 @@ def _bc_prewarm_worker():
             if r.ok:
                 hdrs = {'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': '*', 'Content-Type': r.headers.get('Content-Type', 'application/json'), 'Content-Length': str(len(r.content))}
                 _bc_cache_set(('POST_BROWSE', bid, ''), 200, hdrs, r.content)
+        _build_india_home_payload()
     except Exception:
         pass
 

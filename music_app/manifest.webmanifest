@@ -1,0 +1,17 @@
+{
+  "name": "SRM Music Lounge",
+  "short_name": "SRM Music",
+  "start_url": "/music-app/home",
+  "scope": "/music-app/",
+  "display": "fullscreen",
+  "orientation": "portrait",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "icons": [
+    {
+      "src": "/music-app/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
