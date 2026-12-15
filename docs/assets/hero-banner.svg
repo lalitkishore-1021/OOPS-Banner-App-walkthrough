@@ -1,154 +1,259 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 280" width="100%" height="280" role="img" aria-label="SRM Student Hub">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" width="100%" height="300" role="img" aria-label="SRM Student Hub">
   <defs>
+    <!-- Deep Matte Obsidian Surface -->
     <linearGradient id="surface" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#111114"/>
-      <stop offset="100%" stop-color="#070709"/>
+      <stop offset="0%" stop-color="#121216"/>
+      <stop offset="55%" stop-color="#0a0a0d"/>
+      <stop offset="100%" stop-color="#060608"/>
     </linearGradient>
 
-    <radialGradient id="topHighlight" cx="50%" cy="0%" r="75%">
-      <stop offset="0%" stop-color="#ffaa00" stop-opacity="0.16"/>
-      <stop offset="55%" stop-color="#ffaa00" stop-opacity="0.035"/>
+    <!-- Top Warm Studio Spotlight -->
+    <radialGradient id="topHighlight" cx="50%" cy="0%" r="72%">
+      <stop offset="0%" stop-color="#ffaa00" stop-opacity="0.18"/>
+      <stop offset="50%" stop-color="#ffaa00" stop-opacity="0.045"/>
       <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
     </radialGradient>
 
+    <!-- Drifting Subtle Studio Key-Light -->
+    <radialGradient id="driftLight" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.065"/>
+      <stop offset="45%" stop-color="#ffaa00" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Breathing Halo Behind Emblem -->
     <radialGradient id="iconHalo" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#ffaa00" stop-opacity="0.34"/>
-      <stop offset="55%" stop-color="#ffaa00" stop-opacity="0.08"/>
+      <stop offset="0%" stop-color="#ffaa00" stop-opacity="0.45"/>
+      <stop offset="45%" stop-color="#ffaa00" stop-opacity="0.14"/>
       <stop offset="100%" stop-color="#ffaa00" stop-opacity="0"/>
     </radialGradient>
 
+    <!-- Emblem Squircle Surface -->
+    <linearGradient id="iconBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#222228"/>
+      <stop offset="100%" stop-color="#09090c"/>
+    </linearGradient>
+
+    <!-- SRM Gold Gradient -->
     <linearGradient id="goldAccent" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#ffaa00"/>
-      <stop offset="100%" stop-color="#ffdd00"/>
+      <stop offset="50%" stop-color="#ffd54f"/>
+      <stop offset="100%" stop-color="#ff9900"/>
     </linearGradient>
 
-    <linearGradient id="iconBg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#1e1e22"/>
-      <stop offset="100%" stop-color="#0a0a0c"/>
+    <!-- Kinetic Metallic Text Shimmer -->
+    <linearGradient id="textShimmer" x1="-60%" y1="0%" x2="40%" y2="0%" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#e4e4e7"/>
+      <stop offset="38%" stop-color="#ffffff"/>
+      <stop offset="50%" stop-color="#ffe082"/>
+      <stop offset="62%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#e4e4e7"/>
+      <animate attributeName="x1" values="-400; 1200; 1200" keyTimes="0; 0.65; 1" dur="4.8s" repeatCount="indefinite"/>
+      <animate attributeName="x2" values="0; 1600; 1600" keyTimes="0; 0.65; 1" dur="4.8s" repeatCount="indefinite"/>
     </linearGradient>
 
-    <linearGradient id="borderBase" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#27272a" stop-opacity="0.65"/>
-      <stop offset="50%" stop-color="#52525b" stop-opacity="0.75"/>
-      <stop offset="100%" stop-color="#27272a" stop-opacity="0.65"/>
-    </linearGradient>
-
-    <linearGradient id="borderSweep" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#ffaa00" stop-opacity="0"/>
-      <stop offset="45%" stop-color="#ffaa00" stop-opacity="0.65"/>
-      <stop offset="50%" stop-color="#fff4cc" stop-opacity="0.9"/>
-      <stop offset="55%" stop-color="#ffaa00" stop-opacity="0.65"/>
-      <stop offset="100%" stop-color="#ffaa00" stop-opacity="0"/>
-    </linearGradient>
-
-    <linearGradient id="sheenGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+    <!-- Travelling Specular Card Sheen -->
+    <linearGradient id="cardSheen" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#ffffff" stop-opacity="0"/>
-      <stop offset="48%" stop-color="#ffffff" stop-opacity="0"/>
-      <stop offset="50%" stop-color="#ffffff" stop-opacity="0.045"/>
-      <stop offset="52%" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="46%" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#ffffff" stop-opacity="0.065"/>
+      <stop offset="54%" stop-color="#ffffff" stop-opacity="0"/>
       <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
     </linearGradient>
 
+    <!-- Travelling Emblem Glass Sheen -->
+    <linearGradient id="emblemSheen" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="42%" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#ffffff" stop-opacity="0.22"/>
+      <stop offset="58%" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Kinetic Underline Pulse -->
+    <linearGradient id="lineBase" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ffaa00" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#52525b" stop-opacity="0.65"/>
+      <stop offset="100%" stop-color="#ffaa00" stop-opacity="0"/>
+    </linearGradient>
+
+    <linearGradient id="linePulse" x1="-120" y1="0" x2="120" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffaa00" stop-opacity="0"/>
+      <stop offset="45%" stop-color="#ffaa00" stop-opacity="0.9"/>
+      <stop offset="50%" stop-color="#fff3c4" stop-opacity="1"/>
+      <stop offset="55%" stop-color="#ffaa00" stop-opacity="0.9"/>
+      <stop offset="100%" stop-color="#ffaa00" stop-opacity="0"/>
+      <animate attributeName="x1" values="280; 760; 280" dur="5.2s" repeatCount="indefinite"/>
+      <animate attributeName="x2" values="440; 920; 440" dur="5.2s" repeatCount="indefinite"/>
+    </linearGradient>
+
+    <!-- Outer Rim Lighting -->
+    <linearGradient id="borderBase" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#27272a" stop-opacity="0.7"/>
+      <stop offset="50%" stop-color="#52525b" stop-opacity="0.85"/>
+      <stop offset="100%" stop-color="#27272a" stop-opacity="0.7"/>
+    </linearGradient>
+
+    <linearGradient id="borderGlide" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ffaa00" stop-opacity="0"/>
+      <stop offset="45%" stop-color="#ffaa00" stop-opacity="0.75"/>
+      <stop offset="50%" stop-color="#fff4cc" stop-opacity="0.95"/>
+      <stop offset="55%" stop-color="#ffaa00" stop-opacity="0.75"/>
+      <stop offset="100%" stop-color="#ffaa00" stop-opacity="0"/>
+    </linearGradient>
+
     <clipPath id="cardClip">
-      <rect x="6" y="6" width="1188" height="268" rx="22"/>
+      <rect x="6" y="6" width="1188" height="288" rx="22"/>
+    </clipPath>
+
+    <clipPath id="emblemClip">
+      <rect x="0" y="0" width="88" height="88" rx="22"/>
+    </clipPath>
+
+    <clipPath id="lineClip">
+      <rect x="380" y="212" width="440" height="6" rx="3"/>
     </clipPath>
 
     <filter id="amberGlow" x="-40%" y="-40%" width="180%" height="180%">
-      <feDropShadow dx="0" dy="4" stdDeviation="12" flood-color="#ffaa00" flood-opacity="0.28"/>
+      <feDropShadow dx="0" dy="6" stdDeviation="14" flood-color="#ffaa00" flood-opacity="0.32"/>
     </filter>
 
     <style>
-      .haloPulse {
-        transform-box: fill-box;
-        transform-origin: center;
-        animation: haloBreath 5.5s ease-in-out infinite;
+      .ringOuter {
+        transform-origin: 600px 94px;
+        animation: spinCW 28s linear infinite;
       }
-      .rimTrail {
-        stroke-dasharray: 280 2650;
-        animation: rimGlide 8s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+      .ringInner {
+        transform-origin: 600px 94px;
+        animation: spinCCW 18s linear infinite;
       }
-      .glassSheen {
-        animation: sheenSweep 9s ease-in-out infinite;
+      .haloBreath {
+        transform-origin: 600px 94px;
+        animation: breath 4.4s ease-in-out infinite;
       }
-      .bracketPulse {
-        animation: bracketGlow 4.5s ease-in-out infinite;
+      .bracketL {
+        animation: nudgeL 4.4s ease-in-out infinite;
       }
-      .step1 { animation: stepTrace 4.2s ease-in-out infinite; }
-      .step2 { animation: stepTrace 4.2s ease-in-out 0.35s infinite; }
-      .step3 { animation: stepTrace 4.2s ease-in-out 0.7s infinite; }
-      .titleIn {
-        animation: fadeSettle 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+      .bracketR {
+        animation: nudgeR 4.4s ease-in-out infinite;
       }
-      .subIn {
-        animation: fadeSettle 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) 0.12s both;
+      .step1 { animation: climb 3.2s ease-in-out 0.0s infinite; }
+      .step2 { animation: climb 3.2s ease-in-out 0.28s infinite; }
+      .step3 { animation: climb 3.2s ease-in-out 0.56s infinite; }
+      .emblemGlint {
+        animation: glintIcon 4.8s ease-in-out infinite;
+      }
+      .cardGlint {
+        animation: glintCard 7.2s ease-in-out infinite;
+      }
+      .rimSweep {
+        stroke-dasharray: 340 2640;
+        animation: rimOrbit 6.8s cubic-bezier(0.42, 0, 0.58, 1) infinite;
       }
 
-      @keyframes haloBreath {
-        0%, 100% { opacity: 0.72; transform: scale(0.96); }
-        50% { opacity: 1; transform: scale(1.06); }
+      @keyframes spinCW {
+        from { transform: rotate(0deg); }
+        to { transform: rotate(360deg); }
       }
-      @keyframes rimGlide {
-        0% { stroke-dashoffset: 320; opacity: 0; }
-        12% { opacity: 0.85; }
-        85% { opacity: 0.85; }
-        100% { stroke-dashoffset: -2600; opacity: 0; }
+      @keyframes spinCCW {
+        from { transform: rotate(360deg); }
+        to { transform: rotate(0deg); }
       }
-      @keyframes sheenSweep {
-        0% { transform: translateX(-680px); opacity: 0; }
+      @keyframes breath {
+        0%, 100% { transform: scale(0.92); opacity: 0.68; }
+        50% { transform: scale(1.12); opacity: 1; }
+      }
+      @keyframes nudgeL {
+        0%, 100% { transform: translateX(0px); }
+        50% { transform: translateX(-2.8px); }
+      }
+      @keyframes nudgeR {
+        0%, 100% { transform: translateX(0px); }
+        50% { transform: translateX(2.8px); }
+      }
+      @keyframes climb {
+        0%, 100% { stroke: #9ca3af; opacity: 0.72; }
+        30%, 55% { stroke: #ffffff; opacity: 1; }
+      }
+      @keyframes glintIcon {
+        0% { transform: translate(-110px, -110px); opacity: 0; }
         25% { opacity: 1; }
-        55% { transform: translateX(680px); opacity: 0; }
-        100% { transform: translateX(680px); opacity: 0; }
+        55% { transform: translate(110px, 110px); opacity: 0; }
+        100% { transform: translate(110px, 110px); opacity: 0; }
       }
-      @keyframes bracketGlow {
-        0%, 100% { opacity: 0.9; }
-        50% { opacity: 1; }
+      @keyframes glintCard {
+        0% { transform: translateX(-780px); opacity: 0; }
+        25% { opacity: 1; }
+        60% { transform: translateX(780px); opacity: 0; }
+        100% { transform: translateX(780px); opacity: 0; }
       }
-      @keyframes stepTrace {
-        0%, 100% { stroke: #d4d4d8; }
-        35%, 55% { stroke: #ffffff; }
-      }
-      @keyframes fadeSettle {
-        from { opacity: 0; transform: translateY(6px); }
-        to { opacity: 1; transform: translateY(0); }
+      @keyframes rimOrbit {
+        0% { stroke-dashoffset: 340; opacity: 0; }
+        10% { opacity: 0.95; }
+        90% { opacity: 0.95; }
+        100% { stroke-dashoffset: -2640; opacity: 0; }
       }
     </style>
   </defs>
 
   <g clip-path="url(#cardClip)">
-    <rect x="6" y="6" width="1188" height="268" rx="22" fill="url(#surface)"/>
-    <rect x="6" y="6" width="1188" height="268" rx="22" fill="url(#topHighlight)"/>
+    <rect x="6" y="6" width="1188" height="288" rx="22" fill="url(#surface)"/>
+    <rect x="6" y="6" width="1188" height="288" rx="22" fill="url(#topHighlight)"/>
 
-    <!-- Subtle Anodized Glass Sheen -->
-    <rect x="-400" y="-120" width="2000" height="520" fill="url(#sheenGrad)" class="glassSheen"/>
+    <!-- Drifting Studio Key-Light -->
+    <ellipse cx="600" cy="115" rx="340" ry="150" fill="url(#driftLight)">
+      <animateTransform attributeName="transform" type="translate" values="-220,0; 220,0; -220,0" dur="10s" repeatCount="indefinite"/>
+    </ellipse>
 
-    <!-- Soft Breathing Ambient Halo Behind Logo -->
-    <circle cx="600" cy="88" r="92" fill="url(#iconHalo)" class="haloPulse"/>
+    <!-- Diagonal Metallic Surface Sheen -->
+    <rect x="-450" y="-120" width="2100" height="540" fill="url(#cardSheen)" class="cardGlint"/>
 
-    <!-- Real SRM Student Hub Logo Mark -->
-    <g transform="translate(556, 44)" filter="url(#amberGlow)">
+    <!-- Precision Chronograph Rings Around Emblem -->
+    <g class="ringOuter" opacity="0.7">
+      <circle cx="600" cy="94" r="68" fill="none" stroke="#3f3f46" stroke-width="1" stroke-dasharray="18 14 4 14"/>
+      <circle cx="600" cy="94" r="68" fill="none" stroke="#ffaa00" stroke-opacity="0.55" stroke-width="1.3" stroke-dasharray="36 392"/>
+    </g>
+    <g class="ringInner" opacity="0.65">
+      <circle cx="600" cy="94" r="56" fill="none" stroke="#52525b" stroke-width="0.9" stroke-dasharray="48 60 10 60"/>
+      <circle cx="600" cy="94" r="56" fill="none" stroke="#ffd54f" stroke-opacity="0.45" stroke-width="1.1" stroke-dasharray="22 330"/>
+    </g>
+
+    <!-- Soft Breathing Warm Gold Halo -->
+    <circle cx="600" cy="94" r="88" fill="url(#iconHalo)" class="haloBreath"/>
+
+    <!-- Real SRM Student Hub Emblem (< 🪜 >) -->
+    <g transform="translate(556, 50)" filter="url(#amberGlow)">
       <rect width="88" height="88" rx="22" fill="url(#iconBg)" stroke="#3f3f46" stroke-width="1.5"/>
+      <g clip-path="url(#emblemClip)">
+        <rect x="-44" y="-44" width="176" height="176" fill="url(#emblemSheen)" class="emblemGlint"/>
+      </g>
       <g transform="translate(10, 10) scale(0.68)">
-        <g class="bracketPulse">
-          <path d="M 30 20 L 10 50 L 30 80" fill="none" stroke="url(#goldAccent)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
-          <path d="M 70 20 L 90 50 L 70 80" fill="none" stroke="url(#goldAccent)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
-        </g>
+        <path d="M 30 20 L 10 50 L 30 80" fill="none" stroke="url(#goldAccent)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" class="bracketL"/>
+        <path d="M 70 20 L 90 50 L 70 80" fill="none" stroke="url(#goldAccent)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" class="bracketR"/>
         <path d="M 35 65 L 45 65 L 45 50" fill="none" stroke="#ffffff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" class="step1"/>
         <path d="M 45 50 L 55 50 L 55 35" fill="none" stroke="#ffffff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" class="step2"/>
         <path d="M 55 35 L 65 35" fill="none" stroke="#ffffff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" class="step3"/>
       </g>
     </g>
 
-    <!-- Crisp Editorial Typography -->
-    <text x="600" y="182" text-anchor="middle" class="titleIn" font-family="system-ui, -apple-system, 'SF Pro Display', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="46" font-weight="700" letter-spacing="-1.2" fill="#ffffff">
+    <!-- Liquid-Metal Shimmer Wordmark -->
+    <text x="600" y="196" text-anchor="middle" font-family="system-ui, -apple-system, 'SF Pro Display', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="48" font-weight="700" letter-spacing="-1.3" fill="url(#textShimmer)">
       SRM Student Hub
     </text>
 
-    <text x="600" y="218" text-anchor="middle" class="subIn" font-family="system-ui, -apple-system, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="400" letter-spacing="0.2" fill="#a1a1aa">
+    <!-- Kinetic Precision Divider -->
+    <g clip-path="url(#lineClip)">
+      <rect x="380" y="214" width="440" height="1.5" rx="0.75" fill="url(#lineBase)"/>
+      <rect x="380" y="214" width="440" height="1.8" rx="0.9" fill="url(#linePulse)"/>
+    </g>
+
+    <!-- Subtitle -->
+    <text x="600" y="248" text-anchor="middle" font-family="system-ui, -apple-system, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="16.5" font-weight="400" letter-spacing="0.25" fill="#a1a1aa">
       Real-time Academia &amp; Portal sync, safe bunk planner, 2026+ CGPA predictor &amp; custom themes
     </text>
   </g>
 
-  <!-- Base Hairline + Subtle Specular Rim Sweep -->
-  <rect x="6" y="6" width="1188" height="268" rx="22" fill="none" stroke="url(#borderBase)" stroke-width="1.2"/>
-  <rect x="6" y="6" width="1188" height="268" rx="22" fill="none" stroke="url(#borderSweep)" stroke-width="1.5" class="rimTrail"/>
+  <!-- Crisp Metallic Outer Border + Travelling Specular Rim -->
+  <rect x="6" y="6" width="1188" height="288" rx="22" fill="none" stroke="url(#borderBase)" stroke-width="1.2"/>
+  <rect x="6" y="6" width="1188" height="288" rx="22" fill="none" stroke="url(#borderGlide)" stroke-width="1.8" class="rimSweep"/>
 </svg>
