@@ -1,0 +1,1 @@
+function e(){globalThis.gc?.()}export{e as t};

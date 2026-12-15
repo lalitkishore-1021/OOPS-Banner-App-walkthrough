@@ -209,6 +209,10 @@ def init_db():
             id SERIAL PRIMARY KEY, net_id TEXT, endpoint TEXT UNIQUE NOT NULL, p256dh TEXT, auth TEXT, timetable_json TEXT, created_at TEXT)''')
         cur.execute('''CREATE TABLE IF NOT EXISTS user_music_library (
             net_id TEXT PRIMARY KEY, library_data TEXT, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
+        cur.execute('''CREATE TABLE IF NOT EXISTS bc_sessions (
+            sid TEXT PRIMARY KEY, yt_cookie TEXT, yt_connected INTEGER DEFAULT 1, yt_selected_channel TEXT,
+            sp_dc TEXT, sp_connected INTEGER DEFAULT 1, discord_token TEXT, discord_connected INTEGER DEFAULT 0,
+            discord_enabled INTEGER DEFAULT 0, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
         conn.commit()
         for table, col, ctype in [
             ('students', 'created_at', 'TEXT'),
@@ -322,6 +326,10 @@ def init_db():
             id INTEGER PRIMARY KEY AUTOINCREMENT, net_id TEXT, endpoint TEXT UNIQUE NOT NULL, p256dh TEXT, auth TEXT, timetable_json TEXT, created_at TEXT)''')
         cur.execute('''CREATE TABLE IF NOT EXISTS user_music_library (
             net_id TEXT PRIMARY KEY, library_data TEXT, updated_at TEXT)''')
+        cur.execute('''CREATE TABLE IF NOT EXISTS bc_sessions (
+            sid TEXT PRIMARY KEY, yt_cookie TEXT, yt_connected INTEGER DEFAULT 1, yt_selected_channel TEXT,
+            sp_dc TEXT, sp_connected INTEGER DEFAULT 1, discord_token TEXT, discord_connected INTEGER DEFAULT 0,
+            discord_enabled INTEGER DEFAULT 0, updated_at TEXT)''')
         
         for table, col, ctype in [
             ('students', 'created_at', 'TEXT'),
@@ -2730,12 +2738,30 @@ def get_lyrics():
                     dur_ms = int(ln.get('duration') or 3500)
                     txt = html.unescape(str(ln.get('text') or '')).strip()
                     words = []
+                    cur_w_txt = ''
+                    cur_w_start = None
+                    cur_w_end = None
                     for syl in (ln.get('syllabus') or []):
+                        s_raw = html.unescape(str(syl.get('text') or ''))
+                        if not s_raw.strip():
+                            if cur_w_txt:
+                                words.append({'startMs': cur_w_start, 'endMs': cur_w_end, 'text': cur_w_txt})
+                                cur_w_txt = ''
+                            continue
                         s_ms = int(syl.get('time') or t_ms)
                         s_dur = int(syl.get('duration') or 350)
-                        s_txt = html.unescape(str(syl.get('text') or '')).strip()
-                        if s_txt:
-                            words.append({'startMs': s_ms, 'endMs': s_ms + s_dur, 'text': s_txt})
+                        if s_raw[0].isspace() and cur_w_txt:
+                            words.append({'startMs': cur_w_start, 'endMs': cur_w_end, 'text': cur_w_txt})
+                            cur_w_txt = ''
+                        if not cur_w_txt:
+                            cur_w_start = s_ms
+                        cur_w_txt += s_raw.strip()
+                        cur_w_end = s_ms + s_dur
+                        if s_raw[-1].isspace():
+                            words.append({'startMs': cur_w_start, 'endMs': cur_w_end, 'text': cur_w_txt})
+                            cur_w_txt = ''
+                    if cur_w_txt:
+                        words.append({'startMs': cur_w_start, 'endMs': cur_w_end, 'text': cur_w_txt})
                     if len(words) > 1:
                         word_synced = True
                         if not txt:
@@ -3985,7 +4011,13 @@ def get_music_home_india():
             tamil_tracks = f_tamil.result(timeout=6) or []
             punjabi_tracks = f_punjabi.result(timeout=6) or []
 
-        def _cover_of(lst, fallback):
+        used_covs = set()
+        def _unique_cover(lst, fallback):
+            for t in lst:
+                u = t.get('cover_url')
+                if u and u not in used_covs:
+                    used_covs.add(u)
+                    return u
             for t in lst:
                 if t.get('cover_url'):
                     return t['cover_url']
@@ -3993,12 +4025,12 @@ def get_music_home_india():
 
         stations = []
         station_covers = {
-            '1134543272': _cover_of(top_india, INDIA_CURATED_STATIONS[0]['cover_url']),
-            '1134548194': _cover_of(all_india, INDIA_CURATED_STATIONS[1]['cover_url']),
-            '107605145': _cover_of(indie_tracks, INDIA_CURATED_STATIONS[2]['cover_url']),
-            '158221835': _cover_of(telugu_tracks, INDIA_CURATED_STATIONS[3]['cover_url']),
-            '804291326': _cover_of(tamil_tracks, INDIA_CURATED_STATIONS[4]['cover_url']),
-            '902306817': _cover_of(punjabi_tracks, INDIA_CURATED_STATIONS[5]['cover_url']),
+            '1134543272': _unique_cover(top_india, INDIA_CURATED_STATIONS[0]['cover_url']),
+            '1134548194': _unique_cover(all_india, INDIA_CURATED_STATIONS[1]['cover_url']),
+            '107605145': _unique_cover(indie_tracks, INDIA_CURATED_STATIONS[2]['cover_url']),
+            '158221835': _unique_cover(telugu_tracks, INDIA_CURATED_STATIONS[3]['cover_url']),
+            '804291326': _unique_cover(tamil_tracks, INDIA_CURATED_STATIONS[4]['cover_url']),
+            '902306817': _unique_cover(punjabi_tracks, INDIA_CURATED_STATIONS[5]['cover_url']),
         }
         for st in INDIA_CURATED_STATIONS:
             st_copy = dict(st)
@@ -4137,15 +4169,19 @@ def search_music_all():
                 name = clean_saavn_text(ar.get('name') or ar.get('title'))
                 if not name:
                     continue
+                img_url = _saavn_image(ar.get('image'))
+                if 'default' in img_url.lower():
+                    img_url = ''
                 out.append({
                     'kind': 'artist',
                     'id': aid or name,
                     'name': name,
                     'title': name,
                     'subtitle': 'Artist',
-                    'image': _saavn_image(ar.get('image')),
-                    'cover_url': _saavn_image(ar.get('image'))
+                    'image': img_url,
+                    'cover_url': img_url
                 })
+            out.sort(key=lambda x: 0 if x['image'] else 1)
             return out
         except Exception:
             return []
@@ -6804,6 +6840,1065 @@ def _find_theme_media(stem):
             if os.path.isfile(rel):
                 return f'/{rel}'
     return None
+
+# ================= BITCHORD RUNTIME BRIDGE, PROXY & AUTH API =================
+import hashlib
+import hmac
+import http.cookiejar
+import ipaddress
+import socket
+import struct
+import mimetypes
+from requests.adapters import HTTPAdapter
+from urllib3.poolmanager import PoolManager
+from urllib3.connectionpool import HTTPConnectionPool, HTTPSConnectionPool
+from urllib3.connection import HTTPConnection, HTTPSConnection
+from urllib3.util import connection as _u3_conn
+from urllib3.util.retry import Retry
+
+
+class _BcNoCookiePolicy(http.cookiejar.DefaultCookiePolicy):
+    """Prevent shared upstream pool from storing or leaking Set-Cookie headers."""
+
+    def set_ok(self, cookie, request):
+        return False
+
+
+def _bc_ipv4_create_connection(address, timeout=_u3_conn._DEFAULT_TIMEOUT, source_address=None, socket_options=None):
+    """Prefer IPv4 so youtubei/v1/player and googlevideo.com use one consistent egress IP."""
+    host, port = address
+    if host.startswith('['):
+        host = host.strip('[]')
+    try:
+        infos = socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM)
+    except OSError:
+        infos = []
+    if not infos:
+        return _u3_conn.create_connection(address, timeout=timeout, source_address=source_address, socket_options=socket_options)
+    last_err = None
+    for af, socktype, proto, _, sa in infos:
+        sock = None
+        try:
+            sock = socket.socket(af, socktype, proto)
+            _u3_conn._set_socket_options(sock, socket_options)
+            if timeout is not _u3_conn._DEFAULT_TIMEOUT:
+                sock.settimeout(timeout)
+            if source_address:
+                sock.bind(source_address)
+            sock.connect(sa)
+            return sock
+        except OSError as exc:
+            last_err = exc
+            if sock is not None:
+                sock.close()
+    if last_err is not None:
+        raise last_err
+    return _u3_conn.create_connection(address, timeout=timeout, source_address=source_address, socket_options=socket_options)
+
+
+class _BcHTTPConn(HTTPConnection):
+    def _new_conn(self):
+        return _bc_ipv4_create_connection(
+            (self._dns_host, self.port),
+            self.timeout,
+            source_address=self.source_address,
+            socket_options=self.socket_options,
+        )
+
+
+class _BcHTTPSConn(HTTPSConnection):
+    def _new_conn(self):
+        return _bc_ipv4_create_connection(
+            (self._dns_host, self.port),
+            self.timeout,
+            source_address=self.source_address,
+            socket_options=self.socket_options,
+        )
+
+
+class _BcHTTPPool(HTTPConnectionPool):
+    ConnectionCls = _BcHTTPConn
+
+
+class _BcHTTPSPool(HTTPSConnectionPool):
+    ConnectionCls = _BcHTTPSConn
+
+
+class _BcIPv4Adapter(HTTPAdapter):
+    def init_poolmanager(self, connections, maxsize, block=False, **pool_kwargs):
+        pm = PoolManager(num_pools=connections, maxsize=maxsize, block=block, **pool_kwargs)
+        pm.pool_classes_by_scheme = {'http': _BcHTTPPool, 'https': _BcHTTPSPool}
+        self.poolmanager = pm
+
+
+_BC_HTTP = requests.Session()
+_BC_HTTP.cookies.set_policy(_BcNoCookiePolicy())
+_bc_retry = Retry(
+    total=2,
+    connect=2,
+    read=1,
+    status=0,
+    backoff_factor=0.25,
+    allowed_methods=frozenset(['GET', 'HEAD', 'OPTIONS', 'POST']),
+)
+_bc_adapter = _BcIPv4Adapter(pool_connections=16, pool_maxsize=32, max_retries=_bc_retry)
+_BC_HTTP.mount('https://', _bc_adapter)
+_BC_HTTP.mount('http://', _bc_adapter)
+
+MUSIC_APP_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'music_app')
+_BC_SESSION_CACHE = {}
+_BC_ACCOUNT_CACHE = {}
+_BC_SPOTIFY_CACHE = {'web_player': None, 'tokens': {}}
+_BC_ALLOWED_HOSTS = (
+    'music.youtube.com', 'www.youtube.com', 'youtube.com', 's.youtube.com',
+    'googlevideo.com', 'ytimg.com', 'ggpht.com', 'googleusercontent.com',
+    'music.apple.com', 'amp-api.music.apple.com', 'itunes.apple.com',
+    'mvod.itunes.apple.com', 'mzstatic.com',
+    'lrclib.net', 'lrc.red', 'boidu.dev', 'binimum.org',
+    'kugou.com', 'genius.com', 'paxsenix.org',
+    'open.spotify.com', 'open.spotifycdn.com', 'api-partner.spotify.com', 'clienttoken.spotify.com',
+    'api.bitchord.kushagrasingh.in',
+    'discord.com', 'discordapp.com',
+)
+_BC_KNOWN_HASHES = {
+    'libraryV3': '390c78e5b951029bad359785e69b07b536a509c581cbcd0aded5e5067f187455',
+    'fetchPlaylist': '21ea11a6ac75a5f3e01fd365d29c18e0a4a8b7dc09f89bbb5d73910190c6acaf',
+    'fetchLibraryTracks': '087278b20b743578a6262c2b0b4bcd20d879c503cc359a2285baf083ef944240',
+    'canvas': '575138ab27cd5c1b3e54da54d0a7cc8d85485402de26340c2145f0f6bb5e7a9f',
+    'searchTracks': 'b02683192a98dde7966b5e6655a79eeb62713eab703eda9902c932818dd52751',
+    'profileAttributes': '08ffb4730af3746e04a8301396f20875dbbce10c75243803091a9274eacc8ac0',
+}
+_BC_KNOWN_SECRET = {'version': 12, 'codes': [107, 81, 49, 57, 67, 93, 87, 81, 69, 67, 40, 93, 48, 50, 46, 91, 94, 113, 41, 47]}
+
+
+def _bc_is_safe_public_url(raw_url, allow_any_addon=False):
+    try:
+        parsed = urllib.parse.urlparse(raw_url)
+    except Exception:
+        return False, None
+    if parsed.scheme not in ('http', 'https') or not parsed.hostname:
+        return False, None
+    host = parsed.hostname.lower()
+    if host in ('localhost', '127.0.0.1', '::1') or host.endswith('.local'):
+        return False, None
+    try:
+        ip_obj = ipaddress.ip_address(host)
+        if ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_reserved:
+            return False, None
+    except ValueError:
+        if not allow_any_addon:
+            if not any(host == d or host.endswith('.' + d) for d in _BC_ALLOWED_HOSTS):
+                return False, None
+        try:
+            for info in socket.getaddrinfo(host, None, socket.AF_UNSPEC):
+                addr = info[4][0].split('%')[0]
+                ip_obj = ipaddress.ip_address(addr)
+                if ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_reserved:
+                    return False, None
+        except Exception:
+            pass
+    return True, parsed
+
+
+def _bc_get_sid(create=False):
+    sid = request.cookies.get('bc_sid') or request.headers.get('X-BC-SID') or ''
+    if sid and len(sid) >= 16:
+        return sid, False
+    if create:
+        return uuid.uuid4().hex + uuid.uuid4().hex[:8], True
+    return None, False
+
+
+def _bc_attach_sid(resp, sid, created):
+    if created and sid:
+        resp.set_cookie('bc_sid', sid, max_age=365 * 24 * 3600, httponly=True, samesite='Lax', path='/')
+    return resp
+
+
+def _bc_load_session(sid):
+    if not sid:
+        return {}
+    if sid in _BC_SESSION_CACHE:
+        return dict(_BC_SESSION_CACHE[sid])
+    conn = get_db()
+    cur = conn.cursor()
+    try:
+        if DATABASE_URL:
+            cur.execute("SELECT sid, yt_cookie, yt_connected, yt_selected_channel, sp_dc, sp_connected, discord_token, discord_connected, discord_enabled FROM bc_sessions WHERE sid = %s", (sid,))
+        else:
+            cur.execute("SELECT sid, yt_cookie, yt_connected, yt_selected_channel, sp_dc, sp_connected, discord_token, discord_connected, discord_enabled FROM bc_sessions WHERE sid = ?", (sid,))
+        row = cur.fetchone()
+        if not row:
+            return {}
+        data = {
+            'sid': row[0],
+            'yt_cookie': row[1],
+            'yt_connected': bool(row[2]) if row[2] is not None else True,
+            'yt_selected_channel': row[3],
+            'sp_dc': row[4],
+            'sp_connected': bool(row[5]) if row[5] is not None else True,
+            'discord_token': row[6],
+            'discord_connected': bool(row[7]),
+            'discord_enabled': bool(row[8]),
+        }
+        _BC_SESSION_CACHE[sid] = data
+        return dict(data)
+    except Exception:
+        return {}
+    finally:
+        cur.close()
+        conn.close()
+
+
+def _bc_save_session(sid, **updates):
+    if not sid:
+        return {}
+    current = _bc_load_session(sid)
+    current.setdefault('sid', sid)
+    current.setdefault('yt_cookie', None)
+    current.setdefault('yt_connected', True)
+    current.setdefault('yt_selected_channel', None)
+    current.setdefault('sp_dc', None)
+    current.setdefault('sp_connected', True)
+    current.setdefault('discord_token', None)
+    current.setdefault('discord_connected', False)
+    current.setdefault('discord_enabled', False)
+    current.update(updates)
+    _BC_SESSION_CACHE[sid] = dict(current)
+    conn = get_db()
+    cur = conn.cursor()
+    try:
+        vals = (
+            sid,
+            current['yt_cookie'],
+            1 if current['yt_connected'] else 0,
+            current['yt_selected_channel'],
+            current['sp_dc'],
+            1 if current['sp_connected'] else 0,
+            current['discord_token'],
+            1 if current['discord_connected'] else 0,
+            1 if current['discord_enabled'] else 0,
+            datetime.utcnow().isoformat(),
+        )
+        if DATABASE_URL:
+            cur.execute("""
+                INSERT INTO bc_sessions (sid, yt_cookie, yt_connected, yt_selected_channel, sp_dc, sp_connected, discord_token, discord_connected, discord_enabled, updated_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (sid) DO UPDATE SET
+                    yt_cookie = EXCLUDED.yt_cookie, yt_connected = EXCLUDED.yt_connected,
+                    yt_selected_channel = EXCLUDED.yt_selected_channel, sp_dc = EXCLUDED.sp_dc,
+                    sp_connected = EXCLUDED.sp_connected, discord_token = EXCLUDED.discord_token,
+                    discord_connected = EXCLUDED.discord_connected, discord_enabled = EXCLUDED.discord_enabled,
+                    updated_at = EXCLUDED.updated_at
+            """, vals)
+        else:
+            cur.execute("""
+                INSERT INTO bc_sessions (sid, yt_cookie, yt_connected, yt_selected_channel, sp_dc, sp_connected, discord_token, discord_connected, discord_enabled, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(sid) DO UPDATE SET
+                    yt_cookie = excluded.yt_cookie, yt_connected = excluded.yt_connected,
+                    yt_selected_channel = excluded.yt_selected_channel, sp_dc = excluded.sp_dc,
+                    sp_connected = excluded.sp_connected, discord_token = excluded.discord_token,
+                    discord_connected = excluded.discord_connected, discord_enabled = excluded.discord_enabled,
+                    updated_at = excluded.updated_at
+            """, vals)
+        conn.commit()
+    except Exception:
+        pass
+    finally:
+        cur.close()
+        conn.close()
+    return current
+
+
+def _bc_extract_cookie_header(raw_text):
+    if not raw_text:
+        return ''
+    txt = raw_text.strip()
+    m = re.search(r"""(?:-H|-b|--cookie)\s+['"]?(?:Cookie:\s*)?([^'"\r\n]+)['"]?""", txt, re.IGNORECASE)
+    if m:
+        candidate = m.group(1).strip()
+        if '=' in candidate:
+            return candidate
+    m2 = re.search(r"""['"]cookie['"]\s*:\s*['"]([^'"]+)['"]""", txt, re.IGNORECASE)
+    if m2:
+        return m2.group(1).strip()
+    if txt.lower().startswith('cookie:'):
+        return txt.split(':', 1)[1].strip()
+    return txt
+
+
+def _bc_cookie_map(cookie_str):
+    out = {}
+    for part in (cookie_str or '').split(';'):
+        if '=' in part:
+            k, v = part.split('=', 1)
+            out[k.strip()] = v.strip()
+    return out
+
+
+def _bc_yt_signing_secret(cookie_str):
+    cmap = _bc_cookie_map(cookie_str)
+    for key in ('SAPISID', '__Secure-3PAPISID', '__Secure-1PAPISID', 'APISID'):
+        if cmap.get(key):
+            return cmap[key]
+    return None
+
+
+def _bc_sapisidhash(sapisid, origin='https://music.youtube.com'):
+    ts = str(int(time.time()))
+    digest = hashlib.sha1(f"{ts} {sapisid} {origin}".encode('utf-8')).hexdigest()
+    tok = f"{ts}_{digest}"
+    return f"SAPISIDHASH {tok} SAPISID1PHASH {tok} SAPISID3PHASH {tok}"
+
+
+def _bc_yt_signed_fetch(url, method='GET', headers=None, body=None, cookie_str='', auth_user='0', page_id=None, origin='https://music.youtube.com'):
+    req_headers = dict(headers or {})
+    req_headers.setdefault('User-Agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36')
+    req_headers['Origin'] = origin
+    req_headers['Referer'] = f"{origin}/"
+    req_headers['X-Origin'] = origin
+    if cookie_str:
+        req_headers['Cookie'] = cookie_str
+        secret = _bc_yt_signing_secret(cookie_str)
+        if secret:
+            req_headers['Authorization'] = _bc_sapisidhash(secret, origin)
+        req_headers['X-Goog-AuthUser'] = str(auth_user or '0')
+        if page_id:
+            req_headers['X-Goog-PageId'] = page_id
+        else:
+            req_headers.pop('X-Goog-PageId', None)
+    return _BC_HTTP.request(method=method or 'GET', url=url, headers=req_headers, data=body, timeout=20, allow_redirects=True)
+
+
+def _bc_renderers(root, key):
+    found = []
+    if isinstance(root, list):
+        for item in root:
+            found.extend(_bc_renderers(item, key))
+    elif isinstance(root, dict):
+        for k, v in root.items():
+            if k == key and isinstance(v, dict):
+                found.append(v)
+            else:
+                found.extend(_bc_renderers(v, key))
+    return found
+
+
+def _bc_find_string(root, key):
+    if isinstance(root, list):
+        for item in root:
+            val = _bc_find_string(item, key)
+            if val:
+                return val
+    elif isinstance(root, dict):
+        for k, v in root.items():
+            if k == key and isinstance(v, str) and v:
+                return v
+            val = _bc_find_string(v, key)
+            if val:
+                return val
+    return None
+
+
+def _bc_runs_text(node):
+    if not isinstance(node, dict):
+        return ''
+    if isinstance(node.get('runs'), list):
+        return ''.join(r.get('text', '') for r in node['runs'] if isinstance(r, dict))
+    return str(node.get('simpleText') or '')
+
+
+def _bc_yt_music_post(endpoint, cookie_str, auth_user='0', page_id=None):
+    payload = json.dumps({
+        'context': {'client': {'clientName': 'WEB_REMIX', 'clientVersion': '1.20260401.01.00', 'hl': 'en', 'gl': 'IN'}, 'user': {}}
+    })
+    resp = _bc_yt_signed_fetch(
+        f"https://music.youtube.com/youtubei/v1/{endpoint}?alt=json&prettyPrint=false",
+        method='POST',
+        headers={'Content-Type': 'application/json', 'X-Youtube-Client-Name': '67', 'X-Youtube-Client-Version': '1.20260401.01.00'},
+        body=payload,
+        cookie_str=cookie_str,
+        auth_user=auth_user,
+        page_id=page_id,
+        origin='https://music.youtube.com',
+    )
+    if not resp.ok:
+        raise RuntimeError(f"HTTP {resp.status_code}")
+    return resp.json()
+
+
+def _bc_read_yt_login(cookie_str, auth_user):
+    try:
+        menu = _bc_yt_music_post('account/account_menu', cookie_str, auth_user=auth_user)
+        headers = _bc_renderers(menu, 'activeAccountHeaderRenderer')
+        if not headers:
+            return None, 'account_menu returned signed-out answer (check Cookie/SAPISID)'
+        h = headers[0]
+        name = _bc_runs_text(h.get('accountName')) or 'YouTube Music'
+        email = _bc_runs_text(h.get('email')) or None
+        handle = _bc_runs_text(h.get('channelHandle')) or None
+        thumbs = (h.get('accountPhoto') or {}).get('thumbnails') or []
+        avatar = thumbs[-1].get('url') if thumbs else None
+        channels = []
+        try:
+            alist = _bc_yt_music_post('account/accounts_list', cookie_str, auth_user=auth_user)
+            for item in _bc_renderers(alist, 'accountItem'):
+                cname = _bc_runs_text(item.get('accountName'))
+                if not cname:
+                    continue
+                page_id = _bc_find_string(item, 'pageId')
+                cid = f"{auth_user}:{page_id or 'own'}"
+                if any(c['id'] == cid for c in channels):
+                    continue
+                cthumbs = (item.get('accountPhoto') or {}).get('thumbnails') or []
+                channels.append({
+                    'id': cid,
+                    'name': cname,
+                    'handle': _bc_runs_text(item.get('channelHandle')) or _bc_runs_text(item.get('accountByline')) or None,
+                    'avatarUrl': cthumbs[-1].get('url') if cthumbs else None,
+                    'brand': page_id is not None,
+                    'authUser': auth_user,
+                    'pageId': page_id,
+                    'selectedOnWeb': item.get('isSelected') is True,
+                })
+        except Exception:
+            pass
+        if not channels:
+            channels = [{
+                'id': f"{auth_user}:own",
+                'name': name,
+                'handle': handle or email,
+                'avatarUrl': avatar,
+                'brand': False,
+                'authUser': auth_user,
+                'pageId': None,
+                'selectedOnWeb': True,
+            }]
+        return {'authUser': auth_user, 'name': name, 'email': email, 'avatarUrl': avatar, 'channels': channels}, None
+    except Exception as exc:
+        return None, str(exc)
+
+
+def _bc_build_yt_auth_state(sid, refresh=False):
+    sess = _bc_load_session(sid)
+    cookie_str = (sess.get('yt_cookie') or '').strip()
+    connected = sess.get('yt_connected', True)
+    if not cookie_str or not _bc_yt_signing_secret(cookie_str):
+        return {'browserSignedIn': False, 'connected': connected, 'signedIn': False, 'accounts': [], 'active': None, 'problem': None}
+    if not connected:
+        return {'browserSignedIn': True, 'connected': False, 'signedIn': False, 'accounts': [], 'active': None, 'problem': None}
+
+    cached = _BC_ACCOUNT_CACHE.get(sid)
+    if not refresh and cached and time.time() - cached['at'] < 300:
+        accounts = cached['accounts']
+        problem = cached['problem']
+    else:
+        accounts = []
+        problem = None
+        seen = set()
+        with concurrent.futures.ThreadPoolExecutor(max_workers=5) as ex:
+            results = list(ex.map(lambda idx: _bc_read_yt_login(cookie_str, str(idx)), range(5)))
+        for acc, why in results:
+            if not acc:
+                if not problem and why:
+                    problem = why
+                continue
+            key = acc.get('email') or (acc['name'] + '|' + ','.join(c['id'] for c in acc['channels']))
+            if key in seen:
+                continue
+            seen.add(key)
+            accounts.append(acc)
+        if accounts:
+            problem = None
+        _BC_ACCOUNT_CACHE[sid] = {'accounts': accounts, 'problem': problem, 'at': time.time()}
+
+    selected_id = sess.get('yt_selected_channel')
+    all_channels = [ch for acc in accounts for ch in acc['channels']]
+    active = next((c for c in all_channels if c['id'] == selected_id), None)
+    if not active and accounts:
+        active = next((c for c in accounts[0]['channels'] if c.get('selectedOnWeb')), accounts[0]['channels'][0])
+    public_accounts = [
+        {
+            'authUser': acc['authUser'],
+            'name': acc['name'],
+            'email': acc['email'],
+            'avatarUrl': acc['avatarUrl'],
+            'channels': [{k: ch[k] for k in ('id', 'name', 'handle', 'avatarUrl', 'brand')} for ch in acc['channels']],
+        }
+        for acc in accounts
+    ]
+    public_active = (
+        {
+            'id': active['id'], 'name': active['name'], 'handle': active['handle'],
+            'avatarUrl': active['avatarUrl'], 'brand': active['brand'], 'authUser': active['authUser'],
+        }
+        if active else None
+    )
+    return {
+        'browserSignedIn': True,
+        'connected': True,
+        'signedIn': public_active is not None,
+        'accounts': public_accounts,
+        'active': public_active,
+        'problem': None if public_active else problem,
+    }
+
+
+def _bc_spotify_web_player():
+    cached = _BC_SPOTIFY_CACHE.get('web_player')
+    if cached and time.time() - cached['at'] < 3600:
+        return cached
+    try:
+        html = requests.get('https://open.spotify.com/', timeout=12).text
+    except Exception:
+        html = ''
+    client_ver = '1.2.77.0'
+    m_cfg = re.search(r'<script id="appServerConfig" type="text/plain">([^<]+)</script>', html)
+    if m_cfg:
+        try:
+            client_ver = json.loads(base64.b64decode(m_cfg.group(1))).get('clientVersion') or client_ver
+        except Exception:
+            pass
+    bundle = ''
+    m_bnd = re.search(r'https://open\.spotifycdn\.com/cdn/build/web-player/web-player\.[0-9a-f]+\.js', html)
+    if m_bnd:
+        try:
+            bundle = requests.get(m_bnd.group(0), timeout=15).text
+        except Exception:
+            pass
+    secret = _BC_KNOWN_SECRET
+    secs = []
+    for m_sec in re.finditer(r"""\{secret:(['"])((?:\\.|(?!\1).)*)\1,version:(\d+)\}""", bundle):
+        raw_s = m_sec.group(2).encode('utf-8').decode('unicode_escape')
+        secs.append({'version': int(m_sec.group(3)), 'codes': [ord(c) for c in raw_s]})
+    if secs:
+        secs.sort(key=lambda s: s['version'], reverse=True)
+        secret = secs[0]
+    hashes = dict(_BC_KNOWN_HASHES)
+    for op in hashes:
+        mh = re.search(rf"""["']{op}["']\s*,\s*["']query["']\s*,\s*["']([0-9a-f]{{64}})["']""", bundle)
+        if mh:
+            hashes[op] = mh.group(1)
+    data = {'clientVersion': client_ver, 'secret': secret, 'hashes': hashes, 'at': time.time()}
+    _BC_SPOTIFY_CACHE['web_player'] = data
+    return data
+
+
+def _bc_spotify_totp(secret_codes, server_time_ms):
+    xored = bytes([c ^ ((i % 33) + 9) for i, c in enumerate(secret_codes)])
+    ascii_digits = ''.join(str(b) for b in xored).encode('ascii')
+    hex_str = ascii_digits.hex()
+    key = bytes.fromhex(hex_str) if len(hex_str) % 2 == 0 else bytes.fromhex('0' + hex_str)
+    counter = int(server_time_ms // 1000) // 30
+    msg = struct.pack('>Q', counter)
+    digest = hmac.new(key, msg, hashlib.sha1).digest()
+    offset = digest[-1] & 0x0F
+    code = struct.unpack('>I', digest[offset:offset + 4])[0] & 0x7FFFFFFF
+    return str(code % 1000000).zfill(6)
+
+
+def _bc_spotify_token(sid, force=False):
+    sess = _bc_load_session(sid)
+    sp_dc = (sess.get('sp_dc') or '').strip()
+    if not sp_dc:
+        return None, 'Not signed in to Spotify'
+    tok = _BC_SPOTIFY_CACHE['tokens'].get(sid)
+    if not force and tok and time.time() * 1000 < tok['expiresAt'] - 60000 and tok['sp_dc'] == sp_dc:
+        return tok, None
+    wp = _bc_spotify_web_player()
+    try:
+        sr = requests.get('https://open.spotify.com/api/server-time', headers={'Cookie': f'sp_dc={sp_dc}'}, timeout=10)
+        server_ms = int((sr.json().get('serverTime') or time.time()) * 1000) if sr.ok else int(time.time() * 1000)
+        totp = _bc_spotify_totp(wp['secret']['codes'], server_ms)
+        tr = requests.get(
+            'https://open.spotify.com/api/token',
+            params={'reason': 'transport', 'productType': 'web-player', 'totp': totp, 'totpServer': totp, 'totpVer': str(wp['secret']['version'])},
+            headers={'Cookie': f'sp_dc={sp_dc}', 'User-Agent': 'Mozilla/5.0'},
+            timeout=12,
+        )
+        tj = tr.json() if tr.ok else {}
+        access = tj.get('accessToken')
+        if not access:
+            return None, tj.get('error', {}).get('message') or f'Spotify token HTTP {tr.status_code}'
+        client_id = tj.get('clientId') or '65b708073fc0480ea92a077233ca87bd'
+        cr = requests.post(
+            'https://clienttoken.spotify.com/v1/clienttoken',
+            json={'client_data': {'client_version': wp['clientVersion'], 'client_id': client_id, 'js_sdk_data': {'device_brand': 'unknown', 'device_model': 'unknown', 'os': 'windows', 'os_version': 'NT 10.0', 'device_id': str(uuid.uuid4()), 'device_type': 'computer'}}},
+            timeout=10,
+        )
+        client_token = (cr.json().get('granted_token') or {}).get('token', '') if cr.ok else ''
+        entry = {'access': access, 'clientToken': client_token, 'expiresAt': int(tj.get('accessTokenExpirationTimestampMs') or (time.time() * 1000 + 3000000)), 'sp_dc': sp_dc, 'user': None}
+        _BC_SPOTIFY_CACHE['tokens'][sid] = entry
+        return entry, None
+    except Exception as exc:
+        return None, str(exc)
+
+
+def _bc_spotify_gql(sid, op, variables):
+    tok, err = _bc_spotify_token(sid)
+    if not tok:
+        raise RuntimeError(err or 'Spotify unauthenticated')
+    wp = _bc_spotify_web_player()
+    headers = {
+        'Authorization': f"Bearer {tok['access']}",
+        'Content-Type': 'application/json',
+        'app-platform': 'WebPlayer',
+        'spotify-app-version': wp['clientVersion'],
+    }
+    if tok.get('clientToken'):
+        headers['client-token'] = tok['clientToken']
+    payload = {'variables': variables, 'operationName': op, 'extensions': {'persistedQuery': {'version': 1, 'sha256Hash': wp['hashes'][op]}}}
+    resp = requests.post('https://api-partner.spotify.com/pathfinder/v2/query', headers=headers, json=payload, timeout=15)
+    return resp.json()
+
+
+@app.route('/api/bc/stream', methods=['GET', 'POST', 'HEAD', 'OPTIONS'])
+def bc_stream_proxy():
+    if request.method == 'OPTIONS':
+        resp = Response(status=204)
+        resp.headers['Access-Control-Allow-Origin'] = '*'
+        resp.headers['Access-Control-Allow-Headers'] = '*'
+        resp.headers['Access-Control-Allow-Methods'] = 'GET, POST, HEAD, OPTIONS'
+        return resp
+    target_url = request.args.get('url', '')
+    ok, parsed = _bc_is_safe_public_url(target_url, allow_any_addon=True)
+    if not ok:
+        return jsonify({'error': 'Blocked or invalid URL'}), 403
+
+    host = parsed.hostname.lower()
+    is_visionos = 'c=VISIONOS' in target_url
+    fwd_headers = {}
+    for k in ('Range', 'Content-Type', 'Accept', 'Accept-Language', 'X-Youtube-Client-Name', 'X-Youtube-Client-Version', 'X-Goog-Visitor-Id'):
+        v = request.headers.get(k)
+        if v:
+            fwd_headers[k] = v
+    fwd_headers['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36'
+    if host == 'music.youtube.com':
+        fwd_headers['Origin'] = 'https://music.youtube.com'
+        fwd_headers['Referer'] = 'https://music.youtube.com/'
+        fwd_headers['X-Origin'] = 'https://music.youtube.com'
+    elif host in ('www.youtube.com', 'youtube.com', 's.youtube.com'):
+        fwd_headers['Origin'] = 'https://www.youtube.com'
+        fwd_headers['Referer'] = 'https://www.youtube.com/'
+        fwd_headers['X-Origin'] = 'https://www.youtube.com'
+    elif host == 'amp-api.music.apple.com':
+        fwd_headers['Origin'] = 'https://music.apple.com'
+        fwd_headers['Referer'] = 'https://music.apple.com/'
+    elif host == 'api.bitchord.kushagrasingh.in':
+        fwd_headers['Origin'] = 'https://bitchord.in'
+        fwd_headers['Referer'] = 'https://bitchord.in/'
+    elif host.endswith('googlevideo.com'):
+        if 'c=WEB_REMIX' in target_url:
+            fwd_headers['Origin'] = 'https://music.youtube.com'
+            fwd_headers['Referer'] = 'https://music.youtube.com/'
+        elif not is_visionos and 'c=IOS' not in target_url and 'c=ANDROID' not in target_url:
+            fwd_headers['Origin'] = 'https://www.youtube.com'
+            fwd_headers['Referer'] = 'https://www.youtube.com/'
+
+    body = request.get_data() if request.method in ('POST', 'PUT', 'PATCH') else None
+    try:
+        upstream = _BC_HTTP.request(
+            method=request.method,
+            url=target_url,
+            headers=fwd_headers,
+            data=body if body else None,
+            stream=True,
+            timeout=25,
+            allow_redirects=True,
+        )
+    except Exception as exc:
+        return jsonify({'error': str(exc)}), 502
+
+    out_headers = {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Expose-Headers': '*',
+    }
+    was_compressed = bool(upstream.headers.get('Content-Encoding'))
+    for hk in ('Content-Type', 'Content-Range', 'Accept-Ranges', 'Cache-Control'):
+        if upstream.headers.get(hk):
+            out_headers[hk] = upstream.headers[hk]
+    if not was_compressed and upstream.headers.get('Content-Length'):
+        out_headers['Content-Length'] = upstream.headers['Content-Length']
+
+    def generate():
+        try:
+            for chunk in upstream.iter_content(chunk_size=65536):
+                if chunk:
+                    yield chunk
+        finally:
+            upstream.close()
+
+    return Response(stream_with_context(generate()), status=upstream.status_code, headers=out_headers)
+
+
+@app.route('/api/bc/yt_fetch', methods=['POST'])
+def bc_yt_fetch():
+    sid, created = _bc_get_sid(create=True)
+    data = request.get_json(silent=True) or {}
+    target_url = data.get('url', '')
+    ok, parsed = _bc_is_safe_public_url(target_url, allow_any_addon=False)
+    if not ok:
+        return jsonify({'error': 'Forbidden URL'}), 403
+    method = data.get('method', 'GET')
+    headers = dict(data.get('headers') or {})
+    body = data.get('body')
+    if data.get('bodyEncoding') == 'base64' and isinstance(body, str):
+        body = base64.b64decode(body)
+
+    host = parsed.hostname.lower()
+    origin = 'https://music.youtube.com' if host == 'music.youtube.com' else 'https://www.youtube.com' if host.endswith('youtube.com') else f"{parsed.scheme}://{parsed.netloc}"
+
+    sess = _bc_load_session(sid)
+    cookie_str = ''
+    auth_user = '0'
+    page_id = None
+    if data.get('auth'):
+        if not sess.get('yt_connected', True) or not sess.get('yt_cookie'):
+            return jsonify({'code': 'unauthenticated', 'message': 'YouTube Music session not connected'}), 401
+        cookie_str = sess['yt_cookie']
+        st = _bc_build_yt_auth_state(sid, refresh=False)
+        if st.get('active'):
+            auth_user = st['active'].get('authUser', '0')
+            cid = st['active'].get('id', '')
+            if ':' in cid:
+                pid = cid.split(':', 1)[1]
+                page_id = None if pid == 'own' else pid
+
+    try:
+        upstream = _bc_yt_signed_fetch(target_url, method=method, headers=headers, body=body, cookie_str=cookie_str, auth_user=auth_user, page_id=page_id, origin=origin)
+        resp_headers = {k.lower(): v for k, v in upstream.headers.items()}
+        ctype = upstream.headers.get('Content-Type', '')
+        textual = any(t in ctype.lower() for t in ('json', 'text', 'javascript', 'xml', 'html')) or not ctype
+        payload = {
+            'status': upstream.status_code,
+            'headers': resp_headers,
+            'url': upstream.url,
+            'bodyEncoding': 'text' if textual else 'base64',
+            'body': upstream.text if textual else base64.b64encode(upstream.content).decode('ascii'),
+        }
+        return _bc_attach_sid(jsonify(payload), sid, created)
+    except Exception as exc:
+        return jsonify({'error': str(exc)}), 502
+
+
+@app.route('/api/bc/proxy_http', methods=['POST'])
+def bc_proxy_http():
+    data = request.get_json(silent=True) or {}
+    target_url = data.get('url', '')
+    ok, parsed = _bc_is_safe_public_url(target_url, allow_any_addon=True)
+    if not ok:
+        return jsonify({'error': 'Forbidden URL'}), 403
+    method = data.get('method', 'GET')
+    headers = dict(data.get('headers') or {})
+    body = data.get('body')
+    if data.get('bodyEncoding') == 'base64' and isinstance(body, str):
+        body = base64.b64decode(body)
+    host = parsed.hostname.lower()
+    if host == 'amp-api.music.apple.com':
+        headers.setdefault('Origin', 'https://music.apple.com')
+        headers.setdefault('Referer', 'https://music.apple.com/')
+    headers.setdefault('User-Agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36')
+    try:
+        upstream = _BC_HTTP.request(method=method, url=target_url, headers=headers, data=body, timeout=18, allow_redirects=True)
+        resp_headers = {k.lower(): v for k, v in upstream.headers.items()}
+        ctype = upstream.headers.get('Content-Type', '')
+        textual = any(t in ctype.lower() for t in ('json', 'text', 'javascript', 'xml', 'html')) or not ctype
+        return jsonify({
+            'status': upstream.status_code,
+            'headers': resp_headers,
+            'url': upstream.url,
+            'bodyEncoding': 'text' if textual else 'base64',
+            'body': upstream.text if textual else base64.b64encode(upstream.content).decode('ascii'),
+        })
+    except Exception as exc:
+        return jsonify({'error': str(exc)}), 502
+
+
+@app.route('/api/bc/auth/yt/state', methods=['GET', 'POST'])
+def bc_yt_auth_state():
+    sid, created = _bc_get_sid(create=True)
+    data = request.get_json(silent=True) or {}
+    refresh = bool(data.get('refresh'))
+    state = _bc_build_yt_auth_state(sid, refresh=refresh)
+    return _bc_attach_sid(jsonify(state), sid, created)
+
+
+@app.route('/api/bc/auth/yt/connect', methods=['POST'])
+def bc_yt_auth_connect():
+    sid, created = _bc_get_sid(create=True)
+    data = request.get_json(silent=True) or {}
+    cookie_str = _bc_extract_cookie_header(data.get('cookie', ''))
+    if not cookie_str or not _bc_yt_signing_secret(cookie_str):
+        return jsonify({'ok': False, 'error': 'Please include a signed-in music.youtube.com Cookie containing SAPISID or __Secure-3PAPISID.'}), 400
+    _BC_ACCOUNT_CACHE.pop(sid, None)
+    _bc_save_session(sid, yt_cookie=cookie_str, yt_connected=True, yt_selected_channel=None)
+    state = _bc_build_yt_auth_state(sid, refresh=True)
+    if not state.get('signedIn'):
+        _bc_save_session(sid, yt_cookie=None, yt_connected=True, yt_selected_channel=None)
+        return jsonify({'ok': False, 'error': state.get('problem') or 'Google did not accept that YouTube Music cookie session.'}), 401
+    return _bc_attach_sid(jsonify({'ok': True, 'state': state}), sid, created)
+
+
+@app.route('/api/bc/auth/yt/select_channel', methods=['POST'])
+def bc_yt_select_channel():
+    sid, created = _bc_get_sid(create=True)
+    data = request.get_json(silent=True) or {}
+    cid = data.get('channelId', '')
+    _bc_save_session(sid, yt_selected_channel=cid)
+    return _bc_attach_sid(jsonify(_bc_build_yt_auth_state(sid, refresh=False)), sid, created)
+
+
+@app.route('/api/bc/auth/yt/connected', methods=['POST'])
+def bc_yt_set_connected():
+    sid, created = _bc_get_sid(create=True)
+    data = request.get_json(silent=True) or {}
+    connected = bool(data.get('connected'))
+    _bc_save_session(sid, yt_connected=connected)
+    return _bc_attach_sid(jsonify(_bc_build_yt_auth_state(sid, refresh=connected)), sid, created)
+
+
+@app.route('/api/bc/auth/yt/disconnect', methods=['POST'])
+def bc_yt_disconnect():
+    sid, created = _bc_get_sid(create=True)
+    _BC_ACCOUNT_CACHE.pop(sid, None)
+    _bc_save_session(sid, yt_cookie=None, yt_connected=True, yt_selected_channel=None)
+    return _bc_attach_sid(jsonify(_bc_build_yt_auth_state(sid, refresh=False)), sid, created)
+
+
+def _bc_build_spotify_auth_state(sid, refresh=False):
+    sess = _bc_load_session(sid)
+    sp_dc = (sess.get('sp_dc') or '').strip()
+    connected = sess.get('sp_connected', True)
+    if not sp_dc:
+        return {'browserSignedIn': False, 'connected': connected, 'signedIn': False, 'user': None, 'problem': None}
+    if not connected:
+        return {'browserSignedIn': True, 'connected': False, 'signedIn': False, 'user': None, 'problem': None}
+    tok, err = _bc_spotify_token(sid, force=refresh)
+    if not tok:
+        return {'browserSignedIn': True, 'connected': True, 'signedIn': False, 'user': None, 'problem': err}
+    if not tok.get('user'):
+        try:
+            prof = _bc_spotify_gql(sid, 'profileAttributes', {})
+            me = ((prof.get('data') or {}).get('me') or {}).get('profile') or {}
+            avatars = (me.get('avatar') or {}).get('sources') or []
+            tok['user'] = {'name': me.get('name') or 'Spotify User', 'avatarUrl': avatars[-1].get('url') if avatars else None}
+        except Exception:
+            tok['user'] = {'name': 'Spotify Connected', 'avatarUrl': None}
+    return {'browserSignedIn': True, 'connected': True, 'signedIn': True, 'user': tok['user'], 'problem': None}
+
+
+@app.route('/api/bc/auth/spotify/state', methods=['GET', 'POST'])
+def bc_spotify_auth_state():
+    sid, created = _bc_get_sid(create=True)
+    data = request.get_json(silent=True) or {}
+    return _bc_attach_sid(jsonify(_bc_build_spotify_auth_state(sid, refresh=bool(data.get('refresh')))), sid, created)
+
+
+@app.route('/api/bc/auth/spotify/connect', methods=['POST'])
+def bc_spotify_connect():
+    sid, created = _bc_get_sid(create=True)
+    data = request.get_json(silent=True) or {}
+    raw = _bc_extract_cookie_header(data.get('cookie', ''))
+    cmap = _bc_cookie_map(raw)
+    sp_dc = cmap.get('sp_dc') or (raw if raw.startswith('AQ') and ';' not in raw else '')
+    if not sp_dc:
+        return jsonify({'ok': False, 'error': 'Please paste your Spotify sp_dc cookie or open.spotify.com Cookie header.'}), 400
+    _BC_SPOTIFY_CACHE['tokens'].pop(sid, None)
+    _bc_save_session(sid, sp_dc=sp_dc, sp_connected=True)
+    st = _bc_build_spotify_auth_state(sid, refresh=True)
+    if not st.get('signedIn'):
+        _bc_save_session(sid, sp_dc=None, sp_connected=True)
+        return jsonify({'ok': False, 'error': st.get('problem') or 'Spotify did not accept sp_dc.'}), 401
+    return _bc_attach_sid(jsonify({'ok': True, 'state': st}), sid, created)
+
+
+@app.route('/api/bc/auth/spotify/connected', methods=['POST'])
+def bc_spotify_connected():
+    sid, created = _bc_get_sid(create=True)
+    data = request.get_json(silent=True) or {}
+    _bc_save_session(sid, sp_connected=bool(data.get('connected')))
+    return _bc_attach_sid(jsonify(_bc_build_spotify_auth_state(sid, refresh=False)), sid, created)
+
+
+@app.route('/api/bc/auth/spotify/disconnect', methods=['POST'])
+def bc_spotify_disconnect():
+    sid, created = _bc_get_sid(create=True)
+    _BC_SPOTIFY_CACHE['tokens'].pop(sid, None)
+    _bc_save_session(sid, sp_dc=None, sp_connected=True)
+    return _bc_attach_sid(jsonify(_bc_build_spotify_auth_state(sid, refresh=False)), sid, created)
+
+
+@app.route('/api/bc/spotify/playlists', methods=['POST'])
+def bc_spotify_playlists():
+    sid, _ = _bc_get_sid(create=False)
+    offset = int((request.get_json(silent=True) or {}).get('offset', 0))
+    try:
+        res = _bc_spotify_gql(sid, 'libraryV3', {
+            'filters': ['Playlists'], 'order': None, 'textFilter': '', 'features': ['LIKED_SONGS'],
+            'limit': 50, 'offset': offset, 'flatten': False, 'expandedFolders': [], 'folderUri': None, 'includeFoldersWhenFlattening': True,
+        })
+        lib = ((res.get('data') or {}).get('me') or {}).get('libraryV3') or {}
+        items = []
+        if offset == 0:
+            items.append({'id': 'liked', 'name': 'Liked Songs', 'owner': None, 'imageUrl': 'https://misc.scdn.co/liked-songs/liked-songs-640.png'})
+        for entry in lib.get('items') or []:
+            it = (entry.get('item') or {}).get('data') or {}
+            uri = it.get('uri') or ''
+            if ':playlist:' not in uri:
+                continue
+            pid = uri.split(':playlist:')[-1]
+            imgs = ((it.get('images') or {}).get('items') or [{}])[0].get('sources') or []
+            owner = ((it.get('ownerV2') or {}).get('data') or {}).get('name')
+            items.append({'id': pid, 'name': it.get('name') or 'Playlist', 'owner': owner, 'imageUrl': imgs[0].get('url') if imgs else None})
+        total = int(lib.get('totalCount') or len(items))
+        return jsonify({'items': items, 'total': total, 'hasMore': offset + 50 < total})
+    except Exception as exc:
+        return jsonify({'error': str(exc)}), 401
+
+
+@app.route('/api/bc/spotify/playlist', methods=['POST'])
+def bc_spotify_playlist():
+    sid, _ = _bc_get_sid(create=False)
+    pid = (request.get_json(silent=True) or {}).get('playlistId', '')
+    if pid == 'liked':
+        try:
+            res = _bc_spotify_gql(sid, 'fetchLibraryTracks', {'offset': 0, 'limit': 1})
+            total = int((((res.get('data') or {}).get('me') or {}).get('library') or {}).get('tracks', {}).get('totalCount') or 0)
+            return jsonify({'name': 'Liked Songs', 'owner': None, 'imageUrl': 'https://misc.scdn.co/liked-songs/liked-songs-640.png', 'total': total})
+        except Exception as exc:
+            return jsonify({'error': str(exc)}), 401
+    try:
+        res = _bc_spotify_gql(sid, 'fetchPlaylist', {'uri': f'spotify:playlist:{pid}', 'offset': 0, 'limit': 1})
+        pv2 = (res.get('data') or {}).get('playlistV2') or {}
+        imgs = ((pv2.get('images') or {}).get('items') or [{}])[0].get('sources') or []
+        return jsonify({
+            'name': pv2.get('name') or 'Playlist',
+            'owner': ((pv2.get('ownerV2') or {}).get('data') or {}).get('name'),
+            'imageUrl': imgs[0].get('url') if imgs else None,
+            'total': int(((pv2.get('content') or {}).get('totalCount') or 0)),
+        })
+    except Exception as exc:
+        return jsonify({'error': str(exc)}), 401
+
+
+@app.route('/api/bc/spotify/tracks', methods=['POST'])
+def bc_spotify_tracks():
+    sid, _ = _bc_get_sid(create=False)
+    body = request.get_json(silent=True) or {}
+    pid = body.get('playlistId', '')
+    offset = int(body.get('offset', 0))
+    try:
+        if pid == 'liked':
+            res = _bc_spotify_gql(sid, 'fetchLibraryTracks', {'offset': offset, 'limit': 100})
+            tr_root = (((res.get('data') or {}).get('me') or {}).get('library') or {}).get('tracks') or {}
+            raw_items = tr_root.get('items') or []
+            total = int(tr_root.get('totalCount') or len(raw_items))
+            items = []
+            for row in raw_items:
+                td = (row.get('track') or {}).get('data') or {}
+                if not td.get('name'):
+                    continue
+                artists = [((a.get('profile') or {}).get('name') or '') for a in ((td.get('artists') or {}).get('items') or [])]
+                al = td.get('albumOfTrack') or {}
+                covers = ((al.get('coverArt') or {}).get('sources') or [])
+                items.append({
+                    'id': (row.get('track') or {}).get('_uri', '').split(':')[-1],
+                    'name': td.get('name'),
+                    'artists': [x for x in artists if x],
+                    'album': al.get('name'),
+                    'durationMs': ((td.get('duration') or {}).get('totalMilliseconds')),
+                    'imageUrl': covers[-1].get('url') if covers else None,
+                    'isrc': None,
+                })
+            return jsonify({'items': items, 'total': total, 'hasMore': offset + 100 < total})
+        res = _bc_spotify_gql(sid, 'fetchPlaylist', {'uri': f'spotify:playlist:{pid}', 'offset': offset, 'limit': 100})
+        content = ((res.get('data') or {}).get('playlistV2') or {}).get('content') or {}
+        raw_items = content.get('items') or []
+        total = int(content.get('totalCount') or len(raw_items))
+        items = []
+        for row in raw_items:
+            td = (row.get('itemV2') or {}).get('data') or {}
+            if td.get('__typename') != 'Track' and not td.get('name'):
+                continue
+            artists = [((a.get('profile') or {}).get('name') or '') for a in ((td.get('artists') or {}).get('items') or [])]
+            al = td.get('albumOfTrack') or {}
+            covers = ((al.get('coverArt') or {}).get('sources') or [])
+            items.append({
+                'id': (td.get('uri') or '').split(':')[-1],
+                'name': td.get('name'),
+                'artists': [x for x in artists if x],
+                'album': al.get('name'),
+                'durationMs': ((td.get('trackDuration') or {}).get('totalMilliseconds')),
+                'imageUrl': covers[-1].get('url') if covers else None,
+                'isrc': None,
+            })
+        return jsonify({'items': items, 'total': total, 'hasMore': offset + 100 < total})
+    except Exception as exc:
+        return jsonify({'error': str(exc)}), 401
+
+
+@app.route('/api/bc/spotify/canvas', methods=['POST'])
+def bc_spotify_canvas():
+    sid, _ = _bc_get_sid(create=False)
+    tid = (request.get_json(silent=True) or {}).get('trackId', '')
+    if not sid or not tid:
+        return jsonify({'url': None})
+    try:
+        res = _bc_spotify_gql(sid, 'canvas', {'trackUri': f'spotify:track:{tid}'})
+        url = ((((res.get('data') or {}).get('trackUnion') or {}).get('canvas') or {}).get('url'))
+        return jsonify({'url': url})
+    except Exception:
+        return jsonify({'url': None})
+
+
+@app.route('/downloads/extension.json', methods=['GET'])
+def serve_extension_manifest():
+    return jsonify({
+        'version': '1.10.1',
+        'builtAt': '2026-12-15T00:00:00Z',
+        'files': {'chrome': '', 'firefox': ''},
+    })
+
+
+@app.route('/models/<path:filename>', methods=['GET'])
+def serve_music_models(filename):
+    models_dir = os.path.join(MUSIC_APP_DIR, 'models')
+    if os.path.isfile(os.path.join(models_dir, filename)):
+        resp = send_from_directory(models_dir, filename)
+        resp.headers['Cache-Control'] = 'public, max-age=604800'
+        return resp
+    return "Not found", 404
+
+
+@app.route('/music-app', methods=['GET'])
+def serve_music_app_root_redirect():
+    return redirect('/music-app/home', code=302)
+
+
+@app.route('/music-app/', methods=['GET'])
+@app.route('/music-app/<path:subpath>', methods=['GET'])
+def serve_music_app(subpath=''):
+    if not os.path.isdir(MUSIC_APP_DIR):
+        return "Music app bundle not built yet", 404
+    clean = (subpath or '').lstrip('/')
+    full = os.path.normpath(os.path.join(MUSIC_APP_DIR, clean))
+    if clean and full.startswith(MUSIC_APP_DIR + os.sep) and os.path.isfile(full):
+        mtype, _ = mimetypes.guess_type(full)
+        if full.endswith('.wasm'):
+            mtype = 'application/wasm'
+        elif full.endswith('.onnx'):
+            mtype = 'application/octet-stream'
+        resp = send_from_directory(MUSIC_APP_DIR, clean, mimetype=mtype)
+        if clean.startswith('assets/') or clean.startswith('models/'):
+            resp.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
+        else:
+            resp.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
+        return resp
+    resp = send_from_directory(MUSIC_APP_DIR, 'index.html')
+    resp.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate, max-age=0'
+    return resp
+
 
 @app.route('/api/theme-intro-asset')
 def theme_intro_asset():

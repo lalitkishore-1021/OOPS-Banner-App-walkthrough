@@ -1,0 +1,1 @@
+import{i as e,t}from"./useExtension-B_ez-rZk.js";function n(){return e.getQueryData(t)?.bridge??null}export{n as t};
