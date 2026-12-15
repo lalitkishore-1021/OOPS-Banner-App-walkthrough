@@ -210,7 +210,7 @@ def init_db():
         cur.execute('''CREATE TABLE IF NOT EXISTS user_music_library (
             net_id TEXT PRIMARY KEY, library_data TEXT, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
         cur.execute('''CREATE TABLE IF NOT EXISTS bc_sessions (
-            sid TEXT PRIMARY KEY, yt_cookie TEXT, yt_connected INTEGER DEFAULT 1, yt_selected_channel TEXT,
+            sid TEXT PRIMARY KEY, yt_cookie TEXT, yt_oauth TEXT, yt_connected INTEGER DEFAULT 1, yt_selected_channel TEXT,
             sp_dc TEXT, sp_connected INTEGER DEFAULT 1, discord_token TEXT, discord_connected INTEGER DEFAULT 0,
             discord_enabled INTEGER DEFAULT 0, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
         conn.commit()
@@ -225,7 +225,8 @@ def init_db():
             ('students', 'portal_error', 'TEXT'),
             ('music_hub', 'play_count', 'INTEGER DEFAULT 0'),
             ('class_chats', 'reactions', "TEXT DEFAULT '{}'"),
-            ('push_subscriptions', 'timetable_json', 'TEXT')
+            ('push_subscriptions', 'timetable_json', 'TEXT'),
+            ('bc_sessions', 'yt_oauth', 'TEXT')
         ]:
             try:
                 cur.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ctype}")
@@ -327,7 +328,7 @@ def init_db():
         cur.execute('''CREATE TABLE IF NOT EXISTS user_music_library (
             net_id TEXT PRIMARY KEY, library_data TEXT, updated_at TEXT)''')
         cur.execute('''CREATE TABLE IF NOT EXISTS bc_sessions (
-            sid TEXT PRIMARY KEY, yt_cookie TEXT, yt_connected INTEGER DEFAULT 1, yt_selected_channel TEXT,
+            sid TEXT PRIMARY KEY, yt_cookie TEXT, yt_oauth TEXT, yt_connected INTEGER DEFAULT 1, yt_selected_channel TEXT,
             sp_dc TEXT, sp_connected INTEGER DEFAULT 1, discord_token TEXT, discord_connected INTEGER DEFAULT 0,
             discord_enabled INTEGER DEFAULT 0, updated_at TEXT)''')
         
@@ -342,7 +343,8 @@ def init_db():
             ('students', 'portal_error', 'TEXT'),
             ('music_hub', 'play_count', 'INTEGER DEFAULT 0'),
             ('class_chats', 'reactions', "TEXT DEFAULT '{}'"),
-            ('push_subscriptions', 'timetable_json', 'TEXT')
+            ('push_subscriptions', 'timetable_json', 'TEXT'),
+            ('bc_sessions', 'yt_oauth', 'TEXT')
         ]:
             try:
                 cur.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ctype}")
@@ -6949,6 +6951,11 @@ MUSIC_APP_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'music_
 _BC_SESSION_CACHE = {}
 _BC_ACCOUNT_CACHE = {}
 _BC_SPOTIFY_CACHE = {'web_player': None, 'tokens': {}}
+_BC_PROXY_CACHE = {}
+_BC_PROXY_CACHE_LOCK = threading.Lock()
+_BC_IN_VISITOR = {'val': None, 'at': 0}
+_BC_TV_CLIENT = {'val': None, 'at': 0}
+_BC_DEFAULT_TV_CLIENT = ('861556708454-d6dlm3lh05idd8npek18k6be8ba3oc68.apps.googleusercontent.com', 'SboVhoG9s0rNafixCSGGKXAT')
 _BC_ALLOWED_HOSTS = (
     'music.youtube.com', 'www.youtube.com', 'youtube.com', 's.youtube.com',
     'googlevideo.com', 'ytimg.com', 'ggpht.com', 'googleusercontent.com',
@@ -7024,22 +7031,23 @@ def _bc_load_session(sid):
     cur = conn.cursor()
     try:
         if DATABASE_URL:
-            cur.execute("SELECT sid, yt_cookie, yt_connected, yt_selected_channel, sp_dc, sp_connected, discord_token, discord_connected, discord_enabled FROM bc_sessions WHERE sid = %s", (sid,))
+            cur.execute("SELECT sid, yt_cookie, yt_oauth, yt_connected, yt_selected_channel, sp_dc, sp_connected, discord_token, discord_connected, discord_enabled FROM bc_sessions WHERE sid = %s", (sid,))
         else:
-            cur.execute("SELECT sid, yt_cookie, yt_connected, yt_selected_channel, sp_dc, sp_connected, discord_token, discord_connected, discord_enabled FROM bc_sessions WHERE sid = ?", (sid,))
+            cur.execute("SELECT sid, yt_cookie, yt_oauth, yt_connected, yt_selected_channel, sp_dc, sp_connected, discord_token, discord_connected, discord_enabled FROM bc_sessions WHERE sid = ?", (sid,))
         row = cur.fetchone()
         if not row:
             return {}
         data = {
             'sid': row[0],
             'yt_cookie': row[1],
-            'yt_connected': bool(row[2]) if row[2] is not None else True,
-            'yt_selected_channel': row[3],
-            'sp_dc': row[4],
-            'sp_connected': bool(row[5]) if row[5] is not None else True,
-            'discord_token': row[6],
-            'discord_connected': bool(row[7]),
-            'discord_enabled': bool(row[8]),
+            'yt_oauth': row[2],
+            'yt_connected': bool(row[3]) if row[3] is not None else True,
+            'yt_selected_channel': row[4],
+            'sp_dc': row[5],
+            'sp_connected': bool(row[6]) if row[6] is not None else True,
+            'discord_token': row[7],
+            'discord_connected': bool(row[8]),
+            'discord_enabled': bool(row[9]),
         }
         _BC_SESSION_CACHE[sid] = data
         return dict(data)
@@ -7056,6 +7064,7 @@ def _bc_save_session(sid, **updates):
     current = _bc_load_session(sid)
     current.setdefault('sid', sid)
     current.setdefault('yt_cookie', None)
+    current.setdefault('yt_oauth', None)
     current.setdefault('yt_connected', True)
     current.setdefault('yt_selected_channel', None)
     current.setdefault('sp_dc', None)
@@ -7071,6 +7080,7 @@ def _bc_save_session(sid, **updates):
         vals = (
             sid,
             current['yt_cookie'],
+            current['yt_oauth'],
             1 if current['yt_connected'] else 0,
             current['yt_selected_channel'],
             current['sp_dc'],
@@ -7082,10 +7092,10 @@ def _bc_save_session(sid, **updates):
         )
         if DATABASE_URL:
             cur.execute("""
-                INSERT INTO bc_sessions (sid, yt_cookie, yt_connected, yt_selected_channel, sp_dc, sp_connected, discord_token, discord_connected, discord_enabled, updated_at)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                INSERT INTO bc_sessions (sid, yt_cookie, yt_oauth, yt_connected, yt_selected_channel, sp_dc, sp_connected, discord_token, discord_connected, discord_enabled, updated_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT (sid) DO UPDATE SET
-                    yt_cookie = EXCLUDED.yt_cookie, yt_connected = EXCLUDED.yt_connected,
+                    yt_cookie = EXCLUDED.yt_cookie, yt_oauth = EXCLUDED.yt_oauth, yt_connected = EXCLUDED.yt_connected,
                     yt_selected_channel = EXCLUDED.yt_selected_channel, sp_dc = EXCLUDED.sp_dc,
                     sp_connected = EXCLUDED.sp_connected, discord_token = EXCLUDED.discord_token,
                     discord_connected = EXCLUDED.discord_connected, discord_enabled = EXCLUDED.discord_enabled,
@@ -7093,10 +7103,10 @@ def _bc_save_session(sid, **updates):
             """, vals)
         else:
             cur.execute("""
-                INSERT INTO bc_sessions (sid, yt_cookie, yt_connected, yt_selected_channel, sp_dc, sp_connected, discord_token, discord_connected, discord_enabled, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO bc_sessions (sid, yt_cookie, yt_oauth, yt_connected, yt_selected_channel, sp_dc, sp_connected, discord_token, discord_connected, discord_enabled, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(sid) DO UPDATE SET
-                    yt_cookie = excluded.yt_cookie, yt_connected = excluded.yt_connected,
+                    yt_cookie = excluded.yt_cookie, yt_oauth = excluded.yt_oauth, yt_connected = excluded.yt_connected,
                     yt_selected_channel = excluded.yt_selected_channel, sp_dc = excluded.sp_dc,
                     sp_connected = excluded.sp_connected, discord_token = excluded.discord_token,
                     discord_connected = excluded.discord_connected, discord_enabled = excluded.discord_enabled,
@@ -7152,9 +7162,116 @@ def _bc_sapisidhash(sapisid, origin='https://music.youtube.com'):
     return f"SAPISIDHASH {tok} SAPISID1PHASH {tok} SAPISID3PHASH {tok}"
 
 
-def _bc_yt_signed_fetch(url, method='GET', headers=None, body=None, cookie_str='', auth_user='0', page_id=None, origin='https://music.youtube.com'):
+def _bc_cache_get(key, ttl):
+    with _BC_PROXY_CACHE_LOCK:
+        item = _BC_PROXY_CACHE.get(key)
+        if item and time.time() - item['at'] < ttl:
+            return item
+    return None
+
+
+def _bc_cache_set(key, status, headers, body):
+    with _BC_PROXY_CACHE_LOCK:
+        if len(_BC_PROXY_CACHE) > 96:
+            oldest = sorted(_BC_PROXY_CACHE.items(), key=lambda kv: kv[1]['at'])[:32]
+            for k, _ in oldest:
+                _BC_PROXY_CACHE.pop(k, None)
+        _BC_PROXY_CACHE[key] = {'status': status, 'headers': dict(headers), 'body': body, 'at': time.time()}
+
+
+def _bc_get_in_visitor_data():
+    now = time.time()
+    if _BC_IN_VISITOR['val'] and now - _BC_IN_VISITOR['at'] < 3600:
+        return _BC_IN_VISITOR['val']
+    try:
+        r = _BC_HTTP.post(
+            'https://music.youtube.com/youtubei/v1/browse?alt=json&prettyPrint=false',
+            headers={
+                'Origin': 'https://music.youtube.com',
+                'Referer': 'https://music.youtube.com/',
+                'Accept-Language': 'en-IN,en;q=0.9',
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36',
+            },
+            json={
+                'context': {'client': {'clientName': 'WEB_REMIX', 'clientVersion': '1.20260401.01.00', 'hl': 'en', 'gl': 'IN'}},
+                'browseId': 'FEmusic_home',
+            },
+            timeout=10,
+        )
+        if r.ok:
+            vd = ((r.json().get('responseContext') or {}).get('visitorData') or '').strip()
+            if vd:
+                _BC_IN_VISITOR['val'] = vd
+                _BC_IN_VISITOR['at'] = now
+                return vd
+    except Exception:
+        pass
+    return _BC_IN_VISITOR['val']
+
+
+def _bc_get_tv_client():
+    now = time.time()
+    if _BC_TV_CLIENT['val'] and now - _BC_TV_CLIENT['at'] < 21600:
+        return _BC_TV_CLIENT['val']
+    try:
+        r = _BC_HTTP.get(
+            'https://www.youtube.com/tv',
+            headers={'User-Agent': 'Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version', 'Referer': 'https://www.youtube.com/tv', 'Accept-Language': 'en-IN,en;q=0.9'},
+            timeout=10,
+        )
+        m = re.search(r'<script\s+id="base-js"\s+src="([^"]+)"', r.text)
+        if m:
+            js_url = 'https://www.youtube.com' + m.group(1) if m.group(1).startswith('/') else m.group(1)
+            js_txt = _BC_HTTP.get(js_url, timeout=12).text
+            m2 = re.search(r'clientId:"([^"]+)",[^"]*?:"([^"]+)"', js_txt)
+            if m2:
+                pair = (m2.group(1), m2.group(2))
+                _BC_TV_CLIENT['val'] = pair
+                _BC_TV_CLIENT['at'] = now
+                return pair
+    except Exception:
+        pass
+    return _BC_DEFAULT_TV_CLIENT
+
+
+def _bc_ensure_oauth_token(sid):
+    sess = _bc_load_session(sid)
+    raw = sess.get('yt_oauth')
+    if not raw:
+        return None
+    try:
+        tok = json.loads(raw) if isinstance(raw, str) else dict(raw)
+    except Exception:
+        return None
+    access = tok.get('access_token')
+    refresh_tok = tok.get('refresh_token')
+    expires_at = float(tok.get('expires_at') or 0)
+    if access and time.time() < expires_at - 90:
+        return tok
+    if not refresh_tok:
+        return tok if access else None
+    cid = tok.get('client_id') or _bc_get_tv_client()[0]
+    csec = tok.get('client_secret') or _bc_get_tv_client()[1]
+    try:
+        r = _BC_HTTP.post(
+            'https://www.youtube.com/o/oauth2/token',
+            json={'client_id': cid, 'client_secret': csec, 'refresh_token': refresh_tok, 'grant_type': 'refresh_token'},
+            timeout=12,
+        )
+        rj = r.json() if r.ok else {}
+        if rj.get('access_token'):
+            tok['access_token'] = rj['access_token']
+            tok['expires_at'] = time.time() + int(rj.get('expires_in') or 3500)
+            _bc_save_session(sid, yt_oauth=json.dumps(tok))
+    except Exception:
+        pass
+    return tok
+
+
+def _bc_yt_signed_fetch(url, method='GET', headers=None, body=None, cookie_str='', auth_user='0', page_id=None, origin='https://music.youtube.com', oauth_token=None):
     req_headers = dict(headers or {})
     req_headers.setdefault('User-Agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36')
+    req_headers.setdefault('Accept-Language', 'en-IN,en;q=0.9')
     req_headers['Origin'] = origin
     req_headers['Referer'] = f"{origin}/"
     req_headers['X-Origin'] = origin
@@ -7168,6 +7285,10 @@ def _bc_yt_signed_fetch(url, method='GET', headers=None, body=None, cookie_str='
             req_headers['X-Goog-PageId'] = page_id
         else:
             req_headers.pop('X-Goog-PageId', None)
+    elif oauth_token:
+        req_headers['Authorization'] = f"Bearer {oauth_token}"
+        req_headers.pop('Cookie', None)
+        req_headers.pop('X-Goog-PageId', None)
     return _BC_HTTP.request(method=method or 'GET', url=url, headers=req_headers, data=body, timeout=20, allow_redirects=True)
 
 
@@ -7280,11 +7401,81 @@ def _bc_read_yt_login(cookie_str, auth_user):
         return None, str(exc)
 
 
+def _bc_read_yt_oauth_login(access_token):
+    if not access_token:
+        return None, 'Missing access token'
+    name = 'Google Account'
+    handle = None
+    avatar = None
+    try:
+        r = _BC_HTTP.get(
+            'https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true',
+            headers={'Authorization': f'Bearer {access_token}'},
+            timeout=10,
+        )
+        if r.ok:
+            items = r.json().get('items') or []
+            if items:
+                sn = items[0].get('snippet') or {}
+                name = sn.get('title') or name
+                handle = sn.get('customUrl') or None
+                thumbs = sn.get('thumbnails') or {}
+                avatar = (thumbs.get('high') or thumbs.get('medium') or thumbs.get('default') or {}).get('url')
+                return {
+                    'authUser': '0',
+                    'name': name,
+                    'email': None,
+                    'avatarUrl': avatar,
+                    'channels': [{'id': 'oauth:own', 'name': name, 'handle': handle, 'avatarUrl': avatar, 'brand': False, 'authUser': '0', 'pageId': None, 'selectedOnWeb': True}],
+                }, None
+    except Exception:
+        pass
+    try:
+        menu_resp = _BC_HTTP.post(
+            'https://www.youtube.com/youtubei/v1/account/account_menu?alt=json&prettyPrint=false',
+            headers={
+                'Authorization': f'Bearer {access_token}',
+                'Content-Type': 'application/json',
+                'Origin': 'https://www.youtube.com',
+                'Referer': 'https://www.youtube.com/',
+            },
+            json={'context': {'client': {'clientName': 'TVHTML5', 'clientVersion': '7.20260401.13.00', 'hl': 'en', 'gl': 'IN'}}},
+            timeout=10,
+        )
+        if menu_resp.ok:
+            headers = _bc_renderers(menu_resp.json(), 'activeAccountHeaderRenderer')
+            if headers:
+                h = headers[0]
+                name = _bc_runs_text(h.get('accountName')) or name
+                handle = _bc_runs_text(h.get('channelHandle')) or _bc_runs_text(h.get('email')) or None
+                thumbs = (h.get('accountPhoto') or {}).get('thumbnails') or []
+                avatar = thumbs[-1].get('url') if thumbs else None
+                return {
+                    'authUser': '0',
+                    'name': name,
+                    'email': _bc_runs_text(h.get('email')) or None,
+                    'avatarUrl': avatar,
+                    'channels': [{'id': 'oauth:own', 'name': name, 'handle': handle, 'avatarUrl': avatar, 'brand': False, 'authUser': '0', 'pageId': None, 'selectedOnWeb': True}],
+                }, None
+    except Exception as exc:
+        return None, str(exc)
+    return {
+        'authUser': '0',
+        'name': name,
+        'email': None,
+        'avatarUrl': avatar,
+        'channels': [{'id': 'oauth:own', 'name': name, 'handle': None, 'avatarUrl': None, 'brand': False, 'authUser': '0', 'pageId': None, 'selectedOnWeb': True}],
+    }, None
+
+
 def _bc_build_yt_auth_state(sid, refresh=False):
     sess = _bc_load_session(sid)
     cookie_str = (sess.get('yt_cookie') or '').strip()
+    has_cookie = bool(cookie_str and _bc_yt_signing_secret(cookie_str))
+    oauth_tok = None if has_cookie else _bc_ensure_oauth_token(sid)
+    has_oauth = bool(oauth_tok and oauth_tok.get('access_token'))
     connected = sess.get('yt_connected', True)
-    if not cookie_str or not _bc_yt_signing_secret(cookie_str):
+    if not has_cookie and not has_oauth:
         return {'browserSignedIn': False, 'connected': connected, 'signedIn': False, 'accounts': [], 'active': None, 'problem': None}
     if not connected:
         return {'browserSignedIn': True, 'connected': False, 'signedIn': False, 'accounts': [], 'active': None, 'problem': None}
@@ -7296,21 +7487,28 @@ def _bc_build_yt_auth_state(sid, refresh=False):
     else:
         accounts = []
         problem = None
-        seen = set()
-        with concurrent.futures.ThreadPoolExecutor(max_workers=5) as ex:
-            results = list(ex.map(lambda idx: _bc_read_yt_login(cookie_str, str(idx)), range(5)))
-        for acc, why in results:
-            if not acc:
-                if not problem and why:
-                    problem = why
-                continue
-            key = acc.get('email') or (acc['name'] + '|' + ','.join(c['id'] for c in acc['channels']))
-            if key in seen:
-                continue
-            seen.add(key)
-            accounts.append(acc)
-        if accounts:
-            problem = None
+        if has_cookie:
+            seen = set()
+            with concurrent.futures.ThreadPoolExecutor(max_workers=5) as ex:
+                results = list(ex.map(lambda idx: _bc_read_yt_login(cookie_str, str(idx)), range(5)))
+            for acc, why in results:
+                if not acc:
+                    if not problem and why:
+                        problem = why
+                    continue
+                key = acc.get('email') or (acc['name'] + '|' + ','.join(c['id'] for c in acc['channels']))
+                if key in seen:
+                    continue
+                seen.add(key)
+                accounts.append(acc)
+            if accounts:
+                problem = None
+        elif has_oauth:
+            acc, why = _bc_read_yt_oauth_login(oauth_tok.get('access_token'))
+            if acc:
+                accounts.append(acc)
+            else:
+                problem = why
         _BC_ACCOUNT_CACHE[sid] = {'accounts': accounts, 'problem': problem, 'at': time.time()}
 
     selected_id = sess.get('yt_selected_channel')
@@ -7339,6 +7537,7 @@ def _bc_build_yt_auth_state(sid, refresh=False):
         'browserSignedIn': True,
         'connected': True,
         'signedIn': public_active is not None,
+        'authMode': 'cookie' if has_cookie else 'oauth',
         'accounts': public_accounts,
         'active': public_active,
         'problem': None if public_active else problem,
@@ -7467,12 +7666,15 @@ def bc_stream_proxy():
         return jsonify({'error': 'Blocked or invalid URL'}), 403
 
     host = parsed.hostname.lower()
+    path = parsed.path or '/'
     is_visionos = 'c=VISIONOS' in target_url
     fwd_headers = {}
     for k in ('Range', 'Content-Type', 'Accept', 'Accept-Language', 'X-Youtube-Client-Name', 'X-Youtube-Client-Version', 'X-Goog-Visitor-Id'):
         v = request.headers.get(k)
         if v:
             fwd_headers[k] = v
+    if host in ('music.youtube.com', 'www.youtube.com', 'youtube.com', 's.youtube.com'):
+        fwd_headers['Accept-Language'] = 'en-IN,en;q=0.9'
     fwd_headers['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36'
     if host == 'music.youtube.com':
         fwd_headers['Origin'] = 'https://music.youtube.com'
@@ -7497,6 +7699,47 @@ def bc_stream_proxy():
             fwd_headers['Referer'] = 'https://www.youtube.com/'
 
     body = request.get_data() if request.method in ('POST', 'PUT', 'PATCH') else None
+    cache_key = None
+    cache_ttl = 0
+    has_user_auth = bool(request.headers.get('Authorization') or request.headers.get('Cookie'))
+
+    # Force India region & fast caching on anonymous bootstrap + Home/Explore/Genre browse calls
+    if not has_user_auth and request.method == 'GET' and (
+        (host in ('www.youtube.com', 'music.youtube.com') and (path == '/sw.js_data' or path == '/iframe_api' or path.startswith('/s/player/')))
+        or host == 'itunes.apple.com'
+    ):
+        cache_key = ('GET', target_url)
+        cache_ttl = 1800 if path.startswith('/s/player/') else 600
+    elif not has_user_auth and request.method == 'POST' and host in ('music.youtube.com', 'www.youtube.com') and body:
+        if path == '/youtubei/v1/config':
+            cache_key = ('POST_CFG', target_url)
+            cache_ttl = 600
+        elif path == '/youtubei/v1/browse':
+            try:
+                jbody = json.loads(body.decode('utf-8'))
+                bid = jbody.get('browseId') or ''
+                has_cont = bool(jbody.get('continuation'))
+                ctx_client = (jbody.get('context') or {}).setdefault('client', {})
+                if bid in ('FEmusic_home', 'FEmusic_explore', 'FEmusic_moods_and_genres', 'FEmusic_new_releases', 'FEmusic_charts', 'FEmusic_moods_and_genres_category') or (host == 'music.youtube.com' and has_cont):
+                    if bid != 'FEmusic_charts' or not jbody.get('params'):
+                        ctx_client['gl'] = 'IN'
+                        ctx_client['hl'] = 'en'
+                    in_vd = _bc_get_in_visitor_data()
+                    if in_vd:
+                        ctx_client['visitorData'] = in_vd
+                        fwd_headers['X-Goog-Visitor-Id'] = in_vd
+                    body = json.dumps(jbody).encode('utf-8')
+                    if bid in ('FEmusic_home', 'FEmusic_explore', 'FEmusic_moods_and_genres', 'FEmusic_new_releases') and not has_cont:
+                        cache_key = ('POST_BROWSE', bid, jbody.get('params') or '')
+                        cache_ttl = 300
+            except Exception:
+                pass
+
+    if cache_key and cache_ttl > 0:
+        hit = _bc_cache_get(cache_key, cache_ttl)
+        if hit:
+            return Response(hit['body'], status=hit['status'], headers=hit['headers'])
+
     try:
         upstream = _BC_HTTP.request(
             method=request.method,
@@ -7518,6 +7761,22 @@ def bc_stream_proxy():
     for hk in ('Content-Type', 'Content-Range', 'Accept-Ranges', 'Cache-Control'):
         if upstream.headers.get(hk):
             out_headers[hk] = upstream.headers[hk]
+
+    if cache_key and cache_ttl > 0 and upstream.status_code == 200:
+        raw_bytes = upstream.content
+        if host == 'www.youtube.com' and path == '/sw.js_data':
+            in_vd = _bc_get_in_visitor_data()
+            if in_vd:
+                try:
+                    txt = raw_bytes.decode('utf-8', errors='replace')
+                    txt = re.sub(r'"VISITOR_DATA"\s*:\s*"[^"]+"', f'"VISITOR_DATA":"{in_vd}"', txt)
+                    raw_bytes = txt.encode('utf-8')
+                except Exception:
+                    pass
+        out_headers['Content-Length'] = str(len(raw_bytes))
+        _bc_cache_set(cache_key, upstream.status_code, out_headers, raw_bytes)
+        return Response(raw_bytes, status=upstream.status_code, headers=out_headers)
+
     if not was_compressed and upstream.headers.get('Content-Length'):
         out_headers['Content-Length'] = upstream.headers['Content-Length']
 
@@ -7551,22 +7810,29 @@ def bc_yt_fetch():
 
     sess = _bc_load_session(sid)
     cookie_str = ''
+    oauth_token = None
     auth_user = '0'
     page_id = None
     if data.get('auth'):
-        if not sess.get('yt_connected', True) or not sess.get('yt_cookie'):
+        has_cookie = bool(sess.get('yt_cookie'))
+        tok = None if has_cookie else _bc_ensure_oauth_token(sid)
+        has_oauth = bool(tok and tok.get('access_token'))
+        if not sess.get('yt_connected', True) or (not has_cookie and not has_oauth):
             return jsonify({'code': 'unauthenticated', 'message': 'YouTube Music session not connected'}), 401
-        cookie_str = sess['yt_cookie']
-        st = _bc_build_yt_auth_state(sid, refresh=False)
-        if st.get('active'):
-            auth_user = st['active'].get('authUser', '0')
-            cid = st['active'].get('id', '')
-            if ':' in cid:
-                pid = cid.split(':', 1)[1]
-                page_id = None if pid == 'own' else pid
+        if has_cookie:
+            cookie_str = sess['yt_cookie']
+            st = _bc_build_yt_auth_state(sid, refresh=False)
+            if st.get('active'):
+                auth_user = st['active'].get('authUser', '0')
+                cid = st['active'].get('id', '')
+                if ':' in cid:
+                    pid = cid.split(':', 1)[1]
+                    page_id = None if pid == 'own' else pid
+        else:
+            oauth_token = tok['access_token']
 
     try:
-        upstream = _bc_yt_signed_fetch(target_url, method=method, headers=headers, body=body, cookie_str=cookie_str, auth_user=auth_user, page_id=page_id, origin=origin)
+        upstream = _bc_yt_signed_fetch(target_url, method=method, headers=headers, body=body, cookie_str=cookie_str, auth_user=auth_user, page_id=page_id, origin=origin, oauth_token=oauth_token)
         resp_headers = {k.lower(): v for k, v in upstream.headers.items()}
         ctype = upstream.headers.get('Content-Type', '')
         textual = any(t in ctype.lower() for t in ('json', 'text', 'javascript', 'xml', 'html')) or not ctype
@@ -7632,12 +7898,55 @@ def bc_yt_auth_connect():
     if not cookie_str or not _bc_yt_signing_secret(cookie_str):
         return jsonify({'ok': False, 'error': 'Please include a signed-in music.youtube.com Cookie containing SAPISID or __Secure-3PAPISID.'}), 400
     _BC_ACCOUNT_CACHE.pop(sid, None)
-    _bc_save_session(sid, yt_cookie=cookie_str, yt_connected=True, yt_selected_channel=None)
+    _bc_save_session(sid, yt_cookie=cookie_str, yt_oauth=None, yt_connected=True, yt_selected_channel=None)
     state = _bc_build_yt_auth_state(sid, refresh=True)
     if not state.get('signedIn'):
-        _bc_save_session(sid, yt_cookie=None, yt_connected=True, yt_selected_channel=None)
+        _bc_save_session(sid, yt_cookie=None, yt_oauth=None, yt_connected=True, yt_selected_channel=None)
         return jsonify({'ok': False, 'error': state.get('problem') or 'Google did not accept that YouTube Music cookie session.'}), 401
     return _bc_attach_sid(jsonify({'ok': True, 'state': state}), sid, created)
+
+
+@app.route('/api/bc/auth/yt/oauth_library', methods=['GET'])
+def bc_yt_oauth_library():
+    sid, _ = _bc_get_sid(create=False)
+    tok = _bc_ensure_oauth_token(sid) if sid else None
+    access = (tok or {}).get('access_token')
+    if not access:
+        return jsonify({'playlists': [], 'liked': []})
+    hdrs = {'Authorization': f'Bearer {access}'}
+    playlists = []
+    liked = []
+    try:
+        pr = _BC_HTTP.get('https://www.googleapis.com/youtube/v3/playlists?part=snippet,contentDetails&mine=true&maxResults=50', headers=hdrs, timeout=10)
+        if pr.ok:
+            for it in pr.json().get('items') or []:
+                sn = it.get('snippet') or {}
+                thumbs = sn.get('thumbnails') or {}
+                art = (thumbs.get('high') or thumbs.get('medium') or thumbs.get('default') or {}).get('url')
+                playlists.append({
+                    'id': it.get('id'),
+                    'title': sn.get('title') or 'Playlist',
+                    'subtitle': f"{(it.get('contentDetails') or {}).get('itemCount', 0)} tracks",
+                    'thumbnailUrl': art,
+                })
+    except Exception:
+        pass
+    try:
+        lr = _BC_HTTP.get('https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails&myRating=like&maxResults=50', headers=hdrs, timeout=10)
+        if lr.ok:
+            for it in lr.json().get('items') or []:
+                sn = it.get('snippet') or {}
+                thumbs = sn.get('thumbnails') or {}
+                art = (thumbs.get('high') or thumbs.get('medium') or thumbs.get('default') or {}).get('url')
+                liked.append({
+                    'videoId': it.get('id'),
+                    'title': sn.get('title') or 'Track',
+                    'artist': sn.get('channelTitle') or '',
+                    'thumbnailUrl': art,
+                })
+    except Exception:
+        pass
+    return jsonify({'playlists': playlists, 'liked': liked})
 
 
 @app.route('/api/bc/auth/yt/select_channel', methods=['POST'])
@@ -7658,11 +7967,76 @@ def bc_yt_set_connected():
     return _bc_attach_sid(jsonify(_bc_build_yt_auth_state(sid, refresh=connected)), sid, created)
 
 
+@app.route('/api/bc/auth/yt/device/start', methods=['POST'])
+def bc_yt_device_start():
+    sid, created = _bc_get_sid(create=True)
+    cid, _ = _bc_get_tv_client()
+    try:
+        r = _BC_HTTP.post(
+            'https://www.youtube.com/o/oauth2/device/code',
+            json={
+                'client_id': cid,
+                'scope': 'http://gdata.youtube.com https://www.googleapis.com/auth/youtube-paid-content',
+                'device_id': str(uuid.uuid4()),
+                'device_model': 'ytlr::',
+            },
+            timeout=12,
+        )
+        rj = r.json() if r.ok else {}
+        if not rj.get('device_code') or not rj.get('user_code'):
+            return jsonify({'ok': False, 'error': rj.get('error_description') or f'HTTP {r.status_code}'}), 502
+        return _bc_attach_sid(jsonify({'ok': True, **rj}), sid, created)
+    except Exception as exc:
+        return jsonify({'ok': False, 'error': str(exc)}), 502
+
+
+@app.route('/api/bc/auth/yt/device/poll', methods=['POST'])
+def bc_yt_device_poll():
+    sid, created = _bc_get_sid(create=True)
+    data = request.get_json(silent=True) or {}
+    device_code = (data.get('device_code') or '').strip()
+    if not device_code:
+        return jsonify({'ok': False, 'error': 'Missing device_code'}), 400
+    cid, csec = _bc_get_tv_client()
+    try:
+        r = _BC_HTTP.post(
+            'https://www.youtube.com/o/oauth2/token',
+            json={
+                'client_id': cid,
+                'client_secret': csec,
+                'code': device_code,
+                'grant_type': 'http://oauth.net/grant_type/device/1.0',
+            },
+            timeout=12,
+        )
+        rj = r.json()
+        err = rj.get('error')
+        if err:
+            if err in ('authorization_pending', 'slow_down'):
+                return _bc_attach_sid(jsonify({'ok': False, 'pending': True, 'error': err}), sid, created)
+            return _bc_attach_sid(jsonify({'ok': False, 'pending': False, 'error': rj.get('error_description') or err}), sid, created)
+        if not rj.get('access_token'):
+            return _bc_attach_sid(jsonify({'ok': False, 'pending': False, 'error': 'Missing access token'}), sid, created)
+        tok = {
+            'access_token': rj['access_token'],
+            'refresh_token': rj.get('refresh_token'),
+            'expires_at': time.time() + int(rj.get('expires_in') or 3500),
+            'client_id': cid,
+            'client_secret': csec,
+        }
+        _BC_ACCOUNT_CACHE.pop(sid, None)
+        _bc_save_session(sid, yt_cookie=None, yt_oauth=json.dumps(tok), yt_connected=True, yt_selected_channel='oauth:own')
+        state = _bc_build_yt_auth_state(sid, refresh=True)
+        return _bc_attach_sid(jsonify({'ok': True, 'state': state}), sid, created)
+    except Exception as exc:
+        return jsonify({'ok': False, 'error': str(exc)}), 502
+
+
 @app.route('/api/bc/auth/yt/disconnect', methods=['POST'])
 def bc_yt_disconnect():
     sid, created = _bc_get_sid(create=True)
     _BC_ACCOUNT_CACHE.pop(sid, None)
-    _bc_save_session(sid, yt_cookie=None, yt_connected=True, yt_selected_channel=None)
+    _bc_save_session(sid, yt_cookie=None, yt_oauth=None, yt_connected=True, yt_selected_channel=None)
     return _bc_attach_sid(jsonify(_bc_build_yt_auth_state(sid, refresh=False)), sid, created)
 
 
@@ -7943,6 +8317,50 @@ def serve_static(path):
     elif path.endswith('.js') and clean_p != 'sw.js':
         response.headers['Cache-Control'] = 'public, max-age=86400'
     return response
+
+def _bc_prewarm_worker():
+    """Pre-warm India visitorData, YouTube bootstrap scripts, and Home/Explore feeds in RAM."""
+    try:
+        _bc_get_in_visitor_data()
+        for url in (
+            'https://www.youtube.com/sw.js_data',
+            'https://www.youtube.com/iframe_api',
+        ):
+            r = _BC_HTTP.get(url, headers={'Accept-Language': 'en-IN,en;q=0.9', 'User-Agent': 'Mozilla/5.0 Chrome/135.0.0.0'}, timeout=12)
+            if r.ok:
+                raw_bytes = r.content
+                in_vd = _BC_IN_VISITOR.get('val')
+                if url.endswith('/sw.js_data') and in_vd:
+                    try:
+                        txt = raw_bytes.decode('utf-8', errors='replace')
+                        txt = re.sub(r'"VISITOR_DATA"\s*:\s*"[^"]+"', f'"VISITOR_DATA":"{in_vd}"', txt)
+                        raw_bytes = txt.encode('utf-8')
+                    except Exception:
+                        pass
+                hdrs = {'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': '*', 'Content-Length': str(len(raw_bytes))}
+                if r.headers.get('Content-Type'):
+                    hdrs['Content-Type'] = r.headers['Content-Type']
+                _bc_cache_set(('GET', url), 200, hdrs, raw_bytes)
+        in_vd = _BC_IN_VISITOR.get('val')
+        for bid in ('FEmusic_home', 'FEmusic_explore', 'FEmusic_moods_and_genres'):
+            payload = {'context': {'client': {'clientName': 'WEB_REMIX', 'clientVersion': '1.20260401.01.00', 'hl': 'en', 'gl': 'IN'}}, 'browseId': bid}
+            if in_vd:
+                payload['context']['client']['visitorData'] = in_vd
+            r = _BC_HTTP.post(
+                'https://music.youtube.com/youtubei/v1/browse?alt=json&prettyPrint=false',
+                headers={'Origin': 'https://music.youtube.com', 'Referer': 'https://music.youtube.com/', 'Accept-Language': 'en-IN,en;q=0.9', 'User-Agent': 'Mozilla/5.0 Chrome/135.0.0.0'},
+                json=payload,
+                timeout=12,
+            )
+            if r.ok:
+                hdrs = {'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': '*', 'Content-Type': r.headers.get('Content-Type', 'application/json'), 'Content-Length': str(len(r.content))}
+                _bc_cache_set(('POST_BROWSE', bid, ''), 200, hdrs, r.content)
+    except Exception:
+        pass
+
+
+if os.environ.get('WERKZEUG_RUN_MAIN') != 'false':
+    threading.Thread(target=_bc_prewarm_worker, daemon=True).start()
 
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=int(os.environ.get('PORT', 5000)))
