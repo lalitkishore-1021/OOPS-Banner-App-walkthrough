@@ -3,7 +3,7 @@
   "short_name": "SRM Music",
   "start_url": "/music-app/home",
   "scope": "/music-app/",
-  "display": "fullscreen",
+  "display": "standalone",
   "orientation": "portrait",
   "background_color": "#000000",
   "theme_color": "#000000",

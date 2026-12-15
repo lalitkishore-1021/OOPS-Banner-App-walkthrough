@@ -1,5 +1,5 @@
 // Change this version number every time you want to force phones to update!
-const CACHE_NAME = 'srm-hub-v146-skyblue-landing';
+const CACHE_NAME = 'srm-hub-v148-music-india-hotfix';
 
 const ASSETS_TO_CACHE = [
     '/',
@@ -66,6 +66,7 @@ self.addEventListener('fetch', (event) => {
     // which prevents audio freezing when the screen is locked/turned off in Brave, Chrome, and PWA mode.
     if (
         url.pathname.startsWith('/api/') ||
+        url.pathname.startsWith('/music-app') ||
         url.pathname === '/sw.js' ||
         url.pathname.endsWith('/sw.js') ||
         event.request.headers.has('range') ||

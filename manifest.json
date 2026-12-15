@@ -3,8 +3,7 @@
   "short_name": "SRM Hub",
   "description": "Your all-in-one portal for Step Class, CGPA, and more.",
   "start_url": "./index.html",
-  "display": "fullscreen",
-  "display_override": ["fullscreen", "standalone"],
+  "display": "standalone",
   "background_color": "#000000",
   "theme_color": "#000000",
   "icons": [

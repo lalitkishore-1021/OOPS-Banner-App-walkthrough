@@ -3993,13 +3993,15 @@ def _build_india_home_payload():
     cache_key = "home_in_"
     if cache_key in _home_india_cache and now - _home_india_cache[cache_key]['time'] < 900:
         return _home_india_cache[cache_key]['data']
-    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
         f_top = ex.submit(fetch_jiosaavn_playlist_tracks, '1134543272', 24)
         f_all_in = ex.submit(fetch_jiosaavn_playlist_tracks, '1134548194', 20)
         f_indie = ex.submit(fetch_jiosaavn_playlist_tracks, '107605145', 16)
         f_telugu = ex.submit(fetch_artist_catalog_tracks, 'telugu latest superhit', 14)
         f_tamil = ex.submit(fetch_artist_catalog_tracks, 'anirudh tamil hits', 14)
         f_punjabi = ex.submit(fetch_jiosaavn_playlist_tracks, '902306817', 16)
+        f_romantic = ex.submit(fetch_artist_catalog_tracks, 'arijit singh romantic hindi hits', 14)
+        f_evergreen = ex.submit(fetch_artist_catalog_tracks, 'bollywood evergreen hits pritam kk', 14)
 
         top_india = f_top.result(timeout=6) or []
         all_india = f_all_in.result(timeout=6) or []
@@ -4007,6 +4009,8 @@ def _build_india_home_payload():
         telugu_tracks = f_telugu.result(timeout=6) or []
         tamil_tracks = f_tamil.result(timeout=6) or []
         punjabi_tracks = f_punjabi.result(timeout=6) or []
+        romantic_tracks = f_romantic.result(timeout=6) or []
+        evergreen_tracks = f_evergreen.result(timeout=6) or []
 
     used_covs = set()
     def _unique_cover(lst, fallback):
@@ -4041,9 +4045,11 @@ def _build_india_home_payload():
         'newDrops': all_india[:16] if all_india else top_india[:16],
         'shelves': [
             {'id': 'indie_in', 'title': 'Indian Indie & Midnight Chill', 'layout': 'square', 'tracks': indie_tracks[:12]},
+            {'id': 'romantic_in', 'title': 'Bollywood Romantic Moments', 'layout': 'square', 'tracks': romantic_tracks[:12]},
             {'id': 'south_telugu', 'title': 'Tollywood Hot Hits · Telugu', 'layout': 'square', 'tracks': telugu_tracks[:12]},
             {'id': 'south_tamil', 'title': 'Kollywood Anthems · Tamil', 'layout': 'square', 'tracks': tamil_tracks[:12]},
             {'id': 'punjabi_in', 'title': 'Punjabi & Desi Hip-Hop', 'layout': 'square', 'tracks': punjabi_tracks[:12]},
+            {'id': 'evergreen_in', 'title': 'Bollywood Forever & Retro Gems', 'layout': 'square', 'tracks': evergreen_tracks[:12]},
         ],
         'stations': stations,
         'artists': FEATURED_INDIA_ARTISTS,
@@ -8291,6 +8297,9 @@ def serve_music_app(subpath=''):
         else:
             resp.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
         return resp
+    last_seg = clean.rsplit('/', 1)[-1]
+    if clean.startswith(('assets/', 'models/')) or ('.' in last_seg and not clean.endswith('.html')):
+        return "Asset not found", 404
     resp = send_from_directory(MUSIC_APP_DIR, 'index.html')
     resp.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate, max-age=0'
     return resp

@@ -6725,6 +6725,7 @@
             display: none !important;
         }
         body.in-music-lounge #main-content {
+            display: block !important;
             padding: 0 !important;
             margin: 0 !important;
             width: 100vw !important;
@@ -13086,6 +13087,7 @@
                 if (appNav) appNav.style.setProperty('display', 'none', 'important');
                 const dock = document.getElementById('levyra-bottom-dock');
                 if (dock) dock.style.display = 'flex';
+                if (typeof loadMusicList === 'function') loadMusicList();
             } else {
                 document.body.classList.remove('in-movies-hub');
                 document.body.classList.remove('in-music-lounge');

@@ -28,7 +28,7 @@
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..800;1,9..40,400..800&display=swap"
     />
-    <script type="module" crossorigin src="/music-app/assets/index-Cn5oyWev.js"></script>
+    <script type="module" crossorigin src="/music-app/assets/index-P4V3ql3Y.js"></script>
     <link rel="modulepreload" crossorigin href="/music-app/assets/rolldown-runtime-COiEfhsA.js">
     <link rel="modulepreload" crossorigin href="/music-app/assets/react-Dm4kInid.js">
     <link rel="modulepreload" crossorigin href="/music-app/assets/useExtension-B_ez-rZk.js">
@@ -43,13 +43,34 @@
     <link rel="modulepreload" crossorigin href="/music-app/assets/copy-Bqg8_UvM.js">
     <link rel="modulepreload" crossorigin href="/music-app/assets/builder-Ch2mi_rN.js">
     <link rel="modulepreload" crossorigin href="/music-app/assets/format-CzlEZsn6.js">
-    <link rel="modulepreload" crossorigin href="/music-app/assets/player-DDRIw_yh.js">
-    <link rel="modulepreload" crossorigin href="/music-app/assets/canvas-ClaI_IdA.js">
+    <link rel="modulepreload" crossorigin href="/music-app/assets/player-Dgk8tZ9N.js">
+    <link rel="modulepreload" crossorigin href="/music-app/assets/canvas-DXKYtzsC.js">
     <link rel="modulepreload" crossorigin href="/music-app/assets/http-CMkgTnQC.js">
     <link rel="modulepreload" crossorigin href="/music-app/assets/resolver-sb7hnNm0.js">
-    <link rel="stylesheet" crossorigin href="/music-app/assets/index-DeI9qgd3.css">
+    <link rel="stylesheet" crossorigin href="/music-app/assets/index-C6j0cRi5.css">
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div style="min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#000;color:#fff;font-family:system-ui,-apple-system,sans-serif;">
+        <svg viewBox="0 0 28 24" width="38" height="32" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round">
+          <path d="M2 7c5-4 8-4 12 0s7 4 12 0" />
+          <path d="M2 12c5-4 8-4 12 0s7 4 12 0" />
+          <path d="M2 17c5-4 8-4 12 0s7 4 12 0" />
+        </svg>
+        <div style="font-size:13px;font-weight:600;letter-spacing:0.02em;opacity:0.68;">Loading SRM Music…</div>
+      </div>
+    </div>
+    <script>
+      window.addEventListener('error', function (e) {
+        if (e && e.target && (e.target.tagName === 'SCRIPT' || e.target.tagName === 'LINK')) {
+          try {
+            if (!sessionStorage.getItem('srm_music_asset_retry')) {
+              sessionStorage.setItem('srm_music_asset_retry', '1');
+              location.reload();
+            }
+          } catch (_) {}
+        }
+      }, true);
+    </script>
   </body>
 </html>
