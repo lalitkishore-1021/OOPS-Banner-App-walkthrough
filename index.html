@@ -2037,11 +2037,13 @@
             position: fixed;
             inset: 0;
             z-index: 99999;
-            background-color: #f1f5f9;
+            background-color: #bae6fd;
             background-image:
-                radial-gradient(ellipse 80% 50% at 50% 0%, rgba(219, 234, 254, 0.85) 0%, transparent 65%),
-                radial-gradient(rgba(15, 23, 42, 0.075) 1px, transparent 1px);
-            background-size: 100% 100%, 24px 24px;
+                radial-gradient(ellipse 85% 65% at 15% 12%, rgba(56, 189, 248, 0.42) 0%, transparent 58%),
+                radial-gradient(ellipse 80% 60% at 88% 88%, rgba(96, 165, 250, 0.45) 0%, transparent 60%),
+                radial-gradient(rgba(12, 74, 110, 0.09) 1px, transparent 1px),
+                linear-gradient(155deg, #bae6fd 0%, #e0f2fe 45%, #bfdbfe 78%, #93c5fd 100%);
+            background-size: 100% 100%, 100% 100%, 24px 24px, 100% 100%;
             display: none;
             align-items: center;
             justify-content: center;
@@ -2061,7 +2063,8 @@
             position: absolute;
             inset: 0;
             pointer-events: none;
-            background: linear-gradient(180deg, rgba(255, 255, 255, 0.5) 0%, rgba(241, 245, 249, 0.1) 50%, rgba(226, 232, 240, 0.45) 100%);
+            background:
+                radial-gradient(circle at 50% 48%, rgba(255, 255, 255, 0.45) 0%, rgba(255, 255, 255, 0.12) 34%, transparent 62%);
         }
         .landing-horizon-line {
             position: absolute;
@@ -2070,7 +2073,7 @@
             top: 50%;
             left: 50%;
             transform: translate(-50%, 64px) scaleX(0.35);
-            background: linear-gradient(90deg, transparent, rgba(15, 23, 42, 0.14), transparent);
+            background: linear-gradient(90deg, transparent, rgba(12, 74, 110, 0.22), transparent);
             opacity: 0;
             pointer-events: none;
             transition: transform 0.7s cubic-bezier(0.16, 1, 0.3, 1) 0.2s, opacity 0.55s ease 0.2s;
@@ -2169,7 +2172,7 @@
             transition: transform 0.52s cubic-bezier(0.16, 1, 0.3, 1) var(--w-delay, 0ms), opacity 0.4s ease var(--w-delay, 0ms);
         }
         .landing-word-inner.is-accent {
-            color: #2563eb;
+            color: #0369a1;
         }
         .landing-sequence.stage-roll .landing-word-inner {
             transform: translateY(0);
@@ -2181,7 +2184,7 @@
             font-size: clamp(0.76rem, 2vw, 0.9rem);
             font-weight: 600;
             letter-spacing: 0.005em;
-            color: #475569;
+            color: #1e3a5f;
             opacity: 0;
             transform: translateY(5px);
             transition: opacity 0.45s ease 0.3s, transform 0.45s cubic-bezier(0.16, 1, 0.3, 1) 0.3s;
@@ -2206,13 +2209,13 @@
             width: 96px;
             height: 2.5px;
             border-radius: 999px;
-            background: #cbd5e1;
+            background: rgba(12, 74, 110, 0.2);
             overflow: hidden;
         }
         .landing-progress-fill {
             width: 100%;
             height: 100%;
-            background: #2563eb;
+            background: #0284c7;
             transform-origin: left center;
             transform: scaleX(0);
         }
@@ -2225,7 +2228,7 @@
             font-size: 0.72rem;
             font-weight: 600;
             letter-spacing: 0.03em;
-            color: #64748b;
+            color: #334155;
             opacity: 0;
             animation: hintFadeIn 0.45s ease 0.4s forwards;
             pointer-events: none;
@@ -2545,29 +2548,30 @@
         @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
         .upload-spinner { width: 18px; height: 18px; border: 2px solid rgba(0,0,0,0.2); border-top: 2px solid #000; border-radius: 50%; animation: spin 0.7s linear infinite; display: inline-block; }
 
-        /* ====== CLEAN ARCHITECTURAL DAYLIGHT LOGIN + INTERACTIVE MASCOT ====== */
+        /* ====== SKY-BLUE SHADES LOGIN + INTERACTIVE MASCOT ====== */
         .login-grid-bg {
             position: fixed; inset: 0; pointer-events: none; z-index: 0;
-            background-color: #eef2f6;
+            background-color: #bae6fd;
             background-image:
-                radial-gradient(ellipse 90% 55% at 50% -5%, rgba(219, 234, 254, 0.9) 0%, transparent 65%),
-                linear-gradient(180deg, rgba(255, 255, 255, 0.55) 0%, rgba(241, 245, 249, 0.25) 55%, rgba(226, 232, 240, 0.65) 100%),
-                radial-gradient(rgba(15, 23, 42, 0.08) 1px, transparent 1px);
-            background-size: 100% 100%, 100% 100%, 24px 24px;
+                radial-gradient(ellipse 85% 65% at 15% 12%, rgba(56, 189, 248, 0.42) 0%, transparent 58%),
+                radial-gradient(ellipse 80% 60% at 88% 88%, rgba(96, 165, 250, 0.45) 0%, transparent 60%),
+                radial-gradient(rgba(12, 74, 110, 0.09) 1px, transparent 1px),
+                linear-gradient(155deg, #bae6fd 0%, #e0f2fe 45%, #bfdbfe 78%, #93c5fd 100%);
+            background-size: 100% 100%, 100% 100%, 24px 24px, 100% 100%;
         }
         .orb-1, .orb-2, .orb-3 { position: fixed; border-radius: 50%; pointer-events: none; z-index: 0; }
         .orb-1 {
             width: 540px; height: 540px;
             top: 50%; left: 50%;
             transform: translate(-50%, -50%);
-            border: 1px solid rgba(15, 23, 42, 0.06);
+            border: 1px solid rgba(12, 74, 110, 0.11);
             background: transparent;
         }
         .orb-2 {
             width: 660px; height: 660px;
             top: 50%; left: 50%;
             transform: translate(-50%, -50%);
-            border: 1px dashed rgba(15, 23, 42, 0.05);
+            border: 1px dashed rgba(12, 74, 110, 0.08);
             background: transparent;
         }
         .orb-3 { display: none; }
@@ -2853,9 +2857,9 @@
             height: 100%;
             border-radius: 50%;
             background: #ffffff;
-            border: 1.5px solid #cbd5e1;
+            border: 1.5px solid rgba(14, 116, 144, 0.18);
             box-shadow:
-                0 24px 56px rgba(15, 23, 42, 0.12),
+                0 24px 56px rgba(12, 74, 110, 0.16),
                 0 6px 16px rgba(15, 23, 42, 0.06);
             padding: 38px 50px 34px;
             position: relative;
@@ -11133,7 +11137,7 @@
         </div>
     </div>
 
-    <div id="login-view" style="display: none; position: fixed; inset: 0; width: 100%; height: 100%; z-index: 10000; flex-direction: column; justify-content: center; align-items: center; background: #eef2f6; overflow-y: auto;">
+    <div id="login-view" style="display: none; position: fixed; inset: 0; width: 100%; height: 100%; z-index: 10000; flex-direction: column; justify-content: center; align-items: center; background: #bae6fd; overflow-y: auto;">
         <div class="login-grid-bg"></div>
         <div class="orb-1"></div>
         <div class="orb-2"></div>
@@ -11234,7 +11238,7 @@
     </div>
 
     <!-- SRM STUDENT PORTAL SYNC MODAL -->
-    <div id="portal-sync-modal" class="modal" style="display: none; position: fixed; inset: 0; width: 100%; height: 100%; z-index: 10001; align-items: center; justify-content: center; backdrop-filter: blur(18px); background: rgba(238, 242, 246, 0.86); overflow-y: auto;">
+    <div id="portal-sync-modal" class="modal" style="display: none; position: fixed; inset: 0; width: 100%; height: 100%; z-index: 10001; align-items: center; justify-content: center; backdrop-filter: blur(18px); background: rgba(186, 230, 253, 0.86); overflow-y: auto;">
         <div class="login-grid-bg"></div>
         <div class="orb-1"></div>
         <div class="orb-2"></div>
