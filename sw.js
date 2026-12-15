@@ -1,5 +1,5 @@
 // Change this version number every time you want to force phones to update!
-const CACHE_NAME = 'srm-hub-v144-exact-2026-credits';
+const CACHE_NAME = 'srm-hub-v145-live-interactive-mascot';
 
 const ASSETS_TO_CACHE = [
     '/',
