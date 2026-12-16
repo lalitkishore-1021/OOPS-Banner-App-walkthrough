@@ -5149,7 +5149,7 @@ def like_spotted(post_id):
 
 @app.route('/ping')
 def ping():
-    return jsonify({"status": "ok", "version": "v133-portal-diag-dev", "commit": "v133"})
+    return jsonify({"status": "ok", "version": "v134-cw-probe-dev", "commit": "v134"})
 
 
 @app.route('/api/admin/portal_diag', methods=['GET', 'POST'])
@@ -5247,6 +5247,81 @@ def admin_portal_diag():
             )
             diag["cw_plain_req_status"] = r_plain.status_code
             diag["cw_plain_req_body"] = (r_plain.text or "")[:400]
+
+            # Test with homepage warmup + full Sec-Ch-Ua headers
+            s_warm = _req.Session()
+            s_warm.headers.update(cw_hdrs)
+            s_warm.headers.update({
+                'Sec-Ch-Ua': '"Google Chrome";v="131", "Chromium";v="131", "Not_A Brand";v="24"',
+                'Sec-Ch-Ua-Mobile': '?0',
+                'Sec-Ch-Ua-Platform': '"Windows"',
+            })
+            try:
+                w_home = s_warm.get('https://campusweb.in/', timeout=8)
+                diag["cw_home_status"] = w_home.status_code
+                diag["cw_home_cookies"] = list(s_warm.cookies.keys())
+            except Exception as he:
+                diag["cw_home_err"] = str(he)
+            r_warm = s_warm.post(
+                'https://api.campusweb.in/api/student-portal/login',
+                json={'net_id': test_netid.strip().lower(), 'password': test_pwd.strip()},
+                timeout=12,
+            )
+            diag["cw_warm_status"] = r_warm.status_code
+            diag["cw_warm_body"] = (r_warm.text or "")[:400]
+
+            # Test curl --http2 subprocess
+            try:
+                import subprocess
+                payload_str = json.dumps({'net_id': test_netid.strip().lower(), 'password': test_pwd.strip()})
+                cmd = [
+                    'curl', '-sS', '-i', '--http2', '-m', '12',
+                    '-X', 'POST', 'https://api.campusweb.in/api/student-portal/login',
+                    '-H', 'Content-Type: application/json',
+                    '-H', 'Origin: https://campusweb.in',
+                    '-H', 'Referer: https://campusweb.in/',
+                    '-H', f"User-Agent: {cw_hdrs['User-Agent']}",
+                    '-H', 'X-Client: web',
+                    '-H', 'X-Device-Platform: Windows',
+                    '-H', 'X-Device-Name: Chrome',
+                    '-H', 'X-Device-Model: Chrome 131.0.0.0',
+                    '-H', 'X-App-Version: 2026.10.08-sessions.3',
+                    '-H', f"X-Net-ID: {test_netid.strip().upper()}",
+                    '-d', payload_str,
+                ]
+                cp = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+                diag["cw_curl_rc"] = cp.returncode
+                diag["cw_curl_out"] = (cp.stdout or cp.stderr or "")[:600]
+            except Exception as ce:
+                diag["cw_curl_err"] = str(ce)
+
+            # Check if Playwright chromium binary is available on Render
+            try:
+                from playwright.sync_api import sync_playwright
+                with sync_playwright() as p:
+                    b = p.chromium.launch(headless=True, args=['--no-sandbox', '--disable-dev-shm-usage'])
+                    pg = b.new_page(user_agent=cw_hdrs['User-Agent'])
+                    pg.goto('https://campusweb.in/', wait_until='domcontentloaded', timeout=15000)
+                    pw_res = pg.evaluate("""async ([nid, pwd]) => {
+                        const r = await fetch('https://api.campusweb.in/api/student-portal/login', {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'X-Client': 'web',
+                                'X-Device-Platform': 'Windows',
+                                'X-Device-Name': 'Chrome',
+                                'X-Device-Model': 'Chrome 131.0.0.0',
+                                'X-App-Version': '2026.10.08-sessions.3',
+                                'X-Net-ID': nid.toUpperCase()
+                            },
+                            body: JSON.stringify({net_id: nid, password: pwd})
+                        });
+                        return {status: r.status, text: await r.text()};
+                    }""", [test_netid.strip().lower(), test_pwd.strip()])
+                    diag["cw_playwright_res"] = pw_res
+                    b.close()
+            except Exception as pwe:
+                diag["cw_playwright_err"] = str(pwe)[:400]
         except Exception as cwe:
             diag["cw_direct_exception"] = str(cwe)
 
