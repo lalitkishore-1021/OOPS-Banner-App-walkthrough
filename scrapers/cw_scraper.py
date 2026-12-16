@@ -134,8 +134,16 @@ def scrape_campusweb(netid: str, portal_pwd: str = "", acad_pwd: str = None):
             )
             if relay_resp.status_code == 200:
                 relay_data = relay_resp.json()
+                if relay_data.get('raw_mode') and relay_data.get('success'):
+                    return _build_cw_result(
+                        relay_data.get('net_id') or cand_ids[0],
+                        relay_data.get('att_json') or {},
+                        relay_data.get('marks_json') or {},
+                    )
                 if relay_data.get('success') or relay_data.get('reason') == 'invalid_credentials':
                     return relay_data
+                if relay_data.get('reason') == 'cw_client_blocked':
+                    print(f"[{clean_id}] CampusWeb relay blocked at region={relay_data.get('region')}: status={relay_data.get('status_code')}")
         except Exception as re_err:
             print(f"[{clean_id}] CampusWeb relay notice: {re_err}")
 
@@ -309,6 +317,11 @@ def scrape_campusweb(netid: str, portal_pwd: str = "", acad_pwd: str = None):
         att_json = f_att.result()
         marks_json = f_marks.result()
 
+    return _build_cw_result(clean_id, att_json, marks_json)
+
+
+def _build_cw_result(clean_id: str, att_json: dict, marks_json: dict):
+    """Parse raw CampusWeb attendance and marks payloads into normalized hub objects."""
     raw_att_list = []
     if isinstance(att_json, dict):
         raw_att_list = att_json.get('attendance') or att_json.get('data') or []
