@@ -809,8 +809,10 @@ def get_portal_data_with_fallback(net_id, portal_pwd, *args, **kwargs):
             if direct_res and direct_res.get('success'):
                 p_res = direct_res
                 print(f"[{clean_id}] [PORTAL] Direct Student Portal sync succeeded!", flush=True)
-            elif direct_res and not p_res:
-                p_res = direct_res
+            elif direct_res:
+                direct_reason = direct_res.get('reason', '')
+                if not p_res or direct_reason in ('google_sso_required', 'portal_http_forbidden', 'invalid_credentials', 'invalid_credentials_fatal'):
+                    p_res = direct_res
         except Exception as se:
             print(f"[{clean_id}] Direct portal scrape exception: {se}", flush=True)
 
@@ -887,8 +889,14 @@ def get_portal_data_with_fallback(net_id, portal_pwd, *args, **kwargs):
 
     err = (p_res or {}).get('error', 'SRM Portal authentication failed.')
     reason = (p_res or {}).get('reason', '')
-    if reason in ('invalid_credentials', 'invalid_credentials_fatal') or any(w in err.lower() for w in ['wrong password', 'user id or password entered is invalid']):
+    if reason in ('invalid_credentials', 'invalid_credentials_fatal') or (
+        reason not in ('google_sso_required', 'portal_http_forbidden', 'cw_client_blocked', 'cw_unavailable')
+        and any(w in err.lower() for w in ['wrong password', 'user id or password entered is invalid'])
+    ):
         err = 'Invalid SRM Student Portal Password. Student Portal (sp.srmist.edu.in) uses a separate password from Academia (default is your Date of Birth in DDMMYYYY format). You can reset it at https://ssp.srmist.edu.in/resetpassword/'
+    elif reason in ('google_sso_required', 'portal_http_forbidden', 'cw_client_blocked', 'cw_unavailable'):
+        reason = 'google_sso_required'
+        err = 'SRM Student Portal now requires @srmist.edu.in Google Sign-In instead of NetID passwords. Use "Sign in with SRM Google Portal" to sync.'
     elif not err or err == 'Could not authenticate with SRM Student Portal':
         err = 'SRM Portal is busy or verifying security check. Please try clicking Try Again in a few seconds.'
     return {'success': False, 'error': err, 'reason': reason, 'attempts': (p_res or {}).get('attempts')}
@@ -1020,21 +1028,30 @@ def start_session():
                 p_err = (portal_res or {}).get('error', '')
                 ac_err = (ac_res or {}).get('error', '')
                 p_reason = (portal_res or {}).get('reason', '')
-                print(f"[{net_id}] [AUTH FAIL] ac_err={ac_err!r} p_err={p_err!r}", flush=True)
+                is_google_sso = p_reason in ('google_sso_required', 'portal_http_forbidden', 'cw_client_blocked', 'cw_unavailable')
+                print(f"[{net_id}] [AUTH FAIL] ac_err={ac_err!r} p_err={p_err!r} p_reason={p_reason!r}", flush=True)
                 is_auth_fail = (
                     bool((ac_res or {}).get('auth_failed'))
                     or p_reason in ('invalid_credentials', 'invalid_credentials_fatal')
-                    or any(
-                        w in (ac_err + ' ' + p_err).lower()
-                        for w in ['wrong', 'invalid', 'incorrect', 'credential', 'does not exist']
+                    or (
+                        not is_google_sso
+                        and any(
+                            w in (ac_err + ' ' + p_err).lower()
+                            for w in ['wrong', 'invalid', 'incorrect', 'credential', 'does not exist']
+                        )
                     )
                 )
                 is_net_err = any(
                     w in (ac_err + ' ' + p_err).lower()
                     for w in ['network', 'timeout', 'timed out', 'connection', 'captcha', 'mfa', 'security', 'unavailable', 'token missing']
                 )
+                fail_reason = p_reason
                 if not future_ac and portal_pwd_in:
-                    if is_auth_fail:
+                    if is_google_sso:
+                        fail_reason = 'google_sso_required'
+                        final_err = p_err or 'SRM Student Portal now requires @srmist.edu.in Google Sign-In. Tap "Sign in with SRM Google Portal" to sync.'
+                    elif is_auth_fail:
+                        fail_reason = 'invalid_credentials'
                         final_err = "Invalid SRM Student Portal ID or Password. Default password is your Date of Birth (DDMMYYYY)."
                     elif is_net_err:
                         final_err = p_err or "SRM Student Portal is busy. Please try again in a few seconds."
@@ -1049,7 +1066,7 @@ def start_session():
                     final_err = ac_err or p_err or "University servers took too long to respond. Please try again."
                 else:
                     final_err = ac_err or p_err or "Login verification failed. Please try again."
-                sync_jobs[sid] = {'status': 'failed', 'result': {'success': False, 'error': final_err}, 'timestamp': time.time()}
+                sync_jobs[sid] = {'status': 'failed', 'result': {'success': False, 'error': final_err, 'reason': fail_reason}, 'timestamp': time.time()}
                 return
 
             # Merge results from both portals (Ratio-D dual-portal architecture)
@@ -1197,6 +1214,106 @@ def sync_status(sync_id):
     
     return jsonify({'status': 'processing'})
 
+portal_import_sessions = {}
+portal_import_pickups = {}
+_portal_import_lock = threading.Lock()
+
+
+def _cleanup_portal_import_stores():
+    now = time.time()
+    for tok in [k for k, v in portal_import_sessions.items() if now - v.get('created', 0) > 900]:
+        portal_import_sessions.pop(tok, None)
+    for code in [k for k, v in portal_import_pickups.items() if now - v.get('created', 0) > 360]:
+        portal_import_pickups.pop(code, None)
+
+
+def _finalize_portal_sync_payload(net_id, p_res, client_courses=None):
+    """Cross-enrich portal attendance & marks, persist student profile/timetable, and format response payload."""
+    att = p_res.get('data', [])
+    marks = p_res.get('marks', [])
+
+    if p_res.get('courses'):
+        _STUDENT_COURSES_CACHE[net_id] = p_res.get('courses')
+    courses = p_res.get('courses') or client_courses or _STUDENT_COURSES_CACHE.get(net_id) or []
+    if courses:
+        course_by_code = {}
+        for c in courses:
+            raw_ck = (c.get('code') or c.get('courseCode') or c.get('course_code') or '').strip().upper()
+            norm_ck = re.sub(r'[^A-Z0-9]', '', raw_ck)
+            if raw_ck:
+                course_by_code[raw_ck] = c
+            if norm_ck:
+                course_by_code[norm_ck] = c
+        for item in att:
+            raw_ik = (item.get('courseCode') or item.get('code') or item.get('course_code') or '').strip().upper()
+            mc = course_by_code.get(raw_ik) or course_by_code.get(re.sub(r'[^A-Z0-9]', '', raw_ik))
+            if mc:
+                c_cred = mc.get('credit') if mc.get('credit') is not None else mc.get('credits')
+                if c_cred is not None:
+                    item['credits'] = c_cred
+                    item['credit'] = c_cred
+                c_fac = mc.get('faculty') or mc.get('faculty_name')
+                if c_fac and (not item.get('faculty') or item.get('faculty') in ('Faculty', '')):
+                    item['faculty'] = c_fac
+                c_rm = mc.get('room') or mc.get('room_no')
+                if c_rm and not item.get('room'):
+                    item['room'] = c_rm
+        for m_item in marks:
+            raw_mk = (m_item.get('courseCode') or m_item.get('code') or m_item.get('course_code') or '').strip().upper()
+            mc = course_by_code.get(raw_mk) or course_by_code.get(re.sub(r'[^A-Z0-9]', '', raw_mk))
+            if mc:
+                c_cred = mc.get('credit') if mc.get('credit') is not None else mc.get('credits')
+                if c_cred is not None:
+                    m_item['credits'] = c_cred
+                    m_item['credit'] = c_cred
+
+    prof = p_res.get('profile') or {}
+    save_name = (prof.get('name') or '').strip()
+    save_reg = (prof.get('reg_no') or prof.get('regNo') or '').strip()
+    if not save_name or 'offline' in save_name.lower() or save_name.lower() == 'student':
+        cached_prof = get_cached_student_profile(net_id)
+        if cached_prof:
+            save_name = cached_prof.get('name') or net_id.upper()
+            if not save_reg:
+                save_reg = cached_prof.get('reg_no') or net_id.upper()
+        else:
+            save_name = net_id.upper()
+    if not save_reg:
+        save_reg = net_id.upper()
+    if not prof.get('regNo'):
+        prof['regNo'] = save_reg
+    if not prof.get('name'):
+        prof['name'] = save_name
+    if not prof.get('net_id'):
+        prof['net_id'] = net_id
+
+    tt = p_res.get('timetable') or {}
+    if any(isinstance(v, list) and len(v) > 0 for v in tt.values()):
+        try:
+            save_cached_timetable_for_student(net_id, tt)
+        except Exception:
+            pass
+    else:
+        cached_tt = get_cached_timetable_for_student(net_id)
+        if cached_tt:
+            tt = cached_tt
+
+    if 'offline' not in save_name.lower():
+        save_student_to_db(net_id, save_name, save_reg, att, marks, is_mock=False)
+    record_login_status(net_id, 'portal', 'Success')
+
+    return {
+        'success': True,
+        'data': att,
+        'marks': marks,
+        'profile': prof,
+        'timetable': tt,
+        'courses': courses,
+        'net_id': net_id,
+        'source': p_res.get('source', 'srm_portal'),
+    }
+
+
 @app.route('/api/portal_sync', methods=['POST'])
 def portal_sync():
     client_key = request.headers.get('X-App-Key')
@@ -1212,7 +1329,6 @@ def portal_sync():
     data = request.json or {}
     raw_reg = data.get('regNo') or data.get('username') or ''
     net_id = raw_reg.split('@')[0].strip().lower()
-    import re
     if re.match(r'^[a-z]1\d{4}$', net_id):
         net_id = net_id[0] + 'l' + net_id[2:]
     portal_pwd = (data.get('portalPwd') or data.get('portal_pwd') or data.get('password') or '').strip()
@@ -1230,84 +1346,139 @@ def portal_sync():
             err = (p_res or {}).get('error', 'SRM Portal authentication failed.')
             reason = (p_res or {}).get('reason', '')
             print(f"[{net_id}] [PORTAL_SYNC FAIL] reason={reason!r} err={err!r}", flush=True)
-            if reason in ('invalid_credentials', 'invalid_credentials_fatal') or any(w in err.lower() for w in ['wrong password', 'user id or password entered is invalid']):
+            if reason in ('invalid_credentials', 'invalid_credentials_fatal') or (
+                reason not in ('google_sso_required', 'portal_http_forbidden', 'cw_client_blocked', 'cw_unavailable')
+                and any(w in err.lower() for w in ['wrong password', 'user id or password entered is invalid'])
+            ):
                 err = 'Invalid SRM Student Portal Password. Student Portal (sp.srmist.edu.in) uses a separate password from Academia (default is your Date of Birth in DDMMYYYY format). You can reset it at https://ssp.srmist.edu.in/resetpassword/'
+            elif reason in ('google_sso_required', 'portal_http_forbidden', 'cw_client_blocked', 'cw_unavailable'):
+                reason = 'google_sso_required'
+                err = 'SRM Student Portal now uses @srmist.edu.in Google Sign-In instead of password login. Tap "Sign in with SRM Google Portal" to sync.'
             elif not err or err == 'Could not authenticate with SRM Student Portal':
                 err = 'SRM Portal is busy or verifying security check. Please try clicking Try Again in a few seconds.'
             record_login_status(net_id, 'portal', 'Failed', error=err)
-            return jsonify({'success': False, 'error': err})
+            return jsonify({'success': False, 'error': err, 'reason': reason})
 
-        att = p_res.get('data', [])
-        marks = p_res.get('marks', [])
-
-        if p_res.get('courses'):
-            _STUDENT_COURSES_CACHE[net_id] = p_res.get('courses')
-        courses = p_res.get('courses') or client_courses or _STUDENT_COURSES_CACHE.get(net_id) or []
-        if courses:
-            course_by_code = {}
-            for c in courses:
-                raw_ck = (c.get('code') or c.get('courseCode') or c.get('course_code') or '').strip().upper()
-                norm_ck = re.sub(r'[^A-Z0-9]', '', raw_ck)
-                if raw_ck:
-                    course_by_code[raw_ck] = c
-                if norm_ck:
-                    course_by_code[norm_ck] = c
-            for item in att:
-                raw_ik = (item.get('courseCode') or item.get('code') or item.get('course_code') or '').strip().upper()
-                mc = course_by_code.get(raw_ik) or course_by_code.get(re.sub(r'[^A-Z0-9]', '', raw_ik))
-                if mc:
-                    c_cred = mc.get('credit') if mc.get('credit') is not None else mc.get('credits')
-                    if c_cred is not None:
-                        item['credits'] = c_cred
-                        item['credit'] = c_cred
-                    c_fac = mc.get('faculty') or mc.get('faculty_name')
-                    if c_fac and (not item.get('faculty') or item.get('faculty') in ('Faculty', '')):
-                        item['faculty'] = c_fac
-                    c_rm = mc.get('room') or mc.get('room_no')
-                    if c_rm and not item.get('room'):
-                        item['room'] = c_rm
-            for m_item in marks:
-                raw_mk = (m_item.get('courseCode') or m_item.get('code') or m_item.get('course_code') or '').strip().upper()
-                mc = course_by_code.get(raw_mk) or course_by_code.get(re.sub(r'[^A-Z0-9]', '', raw_mk))
-                if mc:
-                    c_cred = mc.get('credit') if mc.get('credit') is not None else mc.get('credits')
-                    if c_cred is not None:
-                        m_item['credits'] = c_cred
-                        m_item['credit'] = c_cred
-
-        prof = p_res.get('profile') or {}
-        save_name = (prof.get('name') or '').strip()
-        save_reg = (prof.get('reg_no') or prof.get('regNo') or '').strip()
-        if not save_name or 'offline' in save_name.lower() or save_name.lower() == 'student':
-            cached_prof = get_cached_student_profile(net_id)
-            if cached_prof:
-                save_name = cached_prof.get('name') or net_id.upper()
-                if not save_reg:
-                    save_reg = cached_prof.get('reg_no') or net_id.upper()
-            else:
-                save_name = net_id.upper()
-        if not save_reg:
-            save_reg = net_id.upper()
-        if not prof.get('regNo'):
-            prof['regNo'] = save_reg
-        if not prof.get('name'):
-            prof['name'] = save_name
-        if 'offline' not in save_name.lower():
-            save_student_to_db(net_id, save_name, save_reg, att, marks, is_mock=False)
-        record_login_status(net_id, 'portal', 'Success')
-        print(f"[{net_id}] [PORTAL_SYNC SUCCESS] name={save_name!r} att={len(att)} marks={len(marks)}", flush=True)
-
-        return jsonify({
-            'success': True,
-            'data': att,
-            'marks': marks,
-            'profile': prof,
-            'timetable': p_res.get('timetable') or {},
-            'courses': courses
-        })
+        payload = _finalize_portal_sync_payload(net_id, p_res, client_courses=client_courses)
+        print(f"[{net_id}] [PORTAL_SYNC SUCCESS] att={len(payload['data'])} marks={len(payload['marks'])}", flush=True)
+        return jsonify(payload)
     except Exception as e:
         record_login_status(net_id, 'portal', 'Failed', error=str(e))
         return jsonify({'success': False, 'error': f'Portal sync error: {str(e)}'})
+
+
+@app.route('/api/portal_import_session', methods=['POST'])
+def create_portal_import_session():
+    """Issue a short-lived sync token for Google SSO Student Portal browser import."""
+    client_key = request.headers.get('X-App-Key')
+    if client_key != API_SECRET_KEY:
+        return jsonify({'success': False, 'error': 'Unauthorized: Invalid API Key'}), 403
+
+    data = request.get_json(silent=True) or {}
+    netid = (data.get('netid') or '').split('@')[0].strip().lower()
+    import secrets
+    token = secrets.token_urlsafe(12)
+    with _portal_import_lock:
+        _cleanup_portal_import_stores()
+        portal_import_sessions[token] = {
+            'status': 'waiting',
+            'created': time.time(),
+            'netid': netid,
+            'result': None,
+        }
+    return jsonify({'success': True, 'sync_token': token})
+
+
+@app.route('/api/portal_import_status/<sync_token>', methods=['GET'])
+def portal_import_status(sync_token):
+    with _portal_import_lock:
+        _cleanup_portal_import_stores()
+        sess = portal_import_sessions.get(sync_token)
+        if not sess:
+            return jsonify({'status': 'expired'})
+        if sess.get('status') == 'done':
+            res = sess.get('result')
+            return jsonify({'status': 'done', 'result': res})
+        return jsonify({'status': 'waiting'})
+
+
+@app.route('/api/portal_import_pickup/<pickup_code>', methods=['GET'])
+def portal_import_pickup(pickup_code):
+    with _portal_import_lock:
+        _cleanup_portal_import_stores()
+        item = portal_import_pickups.pop(pickup_code, None)
+    if not item or not item.get('result'):
+        return jsonify({'success': False, 'error': 'Sync link expired or already used. Please run the SRM Portal sync again.'}), 404
+    return jsonify(item['result'])
+
+
+@app.route('/api/portal_import', methods=['POST', 'OPTIONS'])
+def portal_import():
+    """Accept parsed Student Portal JSP HTML uploaded by a Google-authenticated browser session on sp.srmist.edu.in."""
+    if request.method == 'OPTIONS':
+        return ('', 204)
+
+    client_ip = request.headers.get('X-Forwarded-For', request.remote_addr)
+    if client_ip:
+        client_ip = client_ip.split(',')[0].strip()
+    if is_rate_limited(client_ip):
+        return jsonify({'success': False, 'error': 'Too many sync attempts. Please wait a minute.'}), 429
+
+    data = request.get_json(silent=True) or {}
+    sync_token = (data.get('sync_token') or '').strip()
+    raw_netid = (data.get('netid') or '').split('@')[0].strip().lower()
+    if not raw_netid and sync_token:
+        with _portal_import_lock:
+            raw_netid = (portal_import_sessions.get(sync_token) or {}).get('netid', '')
+
+    raw_inner = data.get('inner_marks')
+    inner_map = {}
+    if isinstance(raw_inner, dict):
+        inner_map = {str(k): v for k, v in raw_inner.items() if v}
+    elif isinstance(raw_inner, list):
+        for entry in raw_inner:
+            if isinstance(entry, dict) and entry.get('subject_id') and entry.get('html'):
+                inner_map[str(entry['subject_id'])] = entry['html']
+
+    from scrapers import srm_portal_scraper
+    parsed = srm_portal_scraper.parse_portal_html_bundle(
+        att_html=data.get('att_html'),
+        marks_html=data.get('marks_html'),
+        inner_marks_map=inner_map,
+        tt_html=data.get('tt_html'),
+        prof_html=data.get('prof_html'),
+        netid=raw_netid,
+        courses_list=data.get('courses') or [],
+    )
+    if not parsed.get('success'):
+        return jsonify(parsed), 400
+
+    net_id = (parsed.get('net_id') or raw_netid or 'student').split('@')[0].strip().lower()
+    if re.match(r'^[a-z]1\d{4}$', net_id):
+        net_id = net_id[0] + 'l' + net_id[2:]
+    payload = _finalize_portal_sync_payload(net_id, parsed, client_courses=data.get('courses') or [])
+
+    import secrets
+    pickup_code = secrets.token_urlsafe(12)
+    with _portal_import_lock:
+        _cleanup_portal_import_stores()
+        portal_import_pickups[pickup_code] = {'created': time.time(), 'result': payload}
+        if sync_token and sync_token in portal_import_sessions:
+            portal_import_sessions[sync_token]['status'] = 'done'
+            portal_import_sessions[sync_token]['result'] = payload
+
+    print(
+        f"[{net_id}] [PORTAL_IMPORT SUCCESS] token={bool(sync_token)} att={len(payload['data'])} marks={len(payload['marks'])}",
+        flush=True,
+    )
+    return jsonify({
+        'success': True,
+        'net_id': net_id,
+        'pickup_code': pickup_code,
+        'att_count': len(payload['data']),
+        'marks_count': len(payload['marks']),
+        'token_matched': bool(sync_token and sync_token in portal_import_sessions),
+    })
 
 @app.route('/api/debug_sync', methods=['POST'])
 def debug_sync():
@@ -5149,7 +5320,7 @@ def like_spotted(post_id):
 
 @app.route('/ping')
 def ping():
-    return jsonify({"status": "ok", "version": "v134-cw-probe-dev", "commit": "v134"})
+    return jsonify({"status": "ok", "version": "v135-google-portal-sync", "commit": "v135"})
 
 
 @app.route('/api/admin/portal_diag', methods=['GET', 'POST'])
@@ -5212,18 +5383,13 @@ def admin_portal_diag():
     except Exception as e:
         diag["load_captcha_error"] = str(e)
 
-    # 3b. Test CampusWeb API directly from this server IP (to diagnose Render egress / headers / response)
+    # 3b. Lightweight CampusWeb API status check (no heavy subprocess or browser launches)
     test_netid = request.args.get('netid') or (body_json or {}).get('netid')
     test_pwd = request.args.get('pwd') or (body_json or {}).get('pwd')
     skip_direct = request.args.get('skip_direct') == '1' or bool((body_json or {}).get('skip_direct'))
     if test_netid and test_pwd:
         try:
             from scrapers import cw_scraper
-            import requests as _req
-            try:
-                diag["server_egress_ip"] = _req.get("https://api.ipify.org", timeout=4).text.strip()
-            except Exception as ie:
-                diag["server_egress_ip_err"] = str(ie)
             t_cw0 = time.time()
             cw_sess = cw_scraper._create_session()
             cw_hdrs = dict(cw_scraper.CW_HEADERS)
@@ -5232,96 +5398,13 @@ def admin_portal_diag():
                 'https://api.campusweb.in/api/student-portal/login',
                 headers=cw_hdrs,
                 json={'net_id': test_netid.strip().lower(), 'password': test_pwd.strip()},
-                timeout=15,
+                timeout=12,
             )
             diag["cw_direct_time"] = round(time.time() - t_cw0, 3)
             diag["cw_direct_status"] = sp_r.status_code
-            diag["cw_direct_headers"] = {k: v for k, v in sp_r.headers.items() if k.lower() in ('server', 'cf-ray', 'content-type', 'x-ratelimit-remaining')}
-            diag["cw_direct_body_preview"] = (sp_r.text or "")[:600]
-            # Also test plain requests vs cloudscraper
-            r_plain = _req.post(
-                'https://api.campusweb.in/api/student-portal/login',
-                headers=cw_hdrs,
-                json={'net_id': test_netid.strip().lower(), 'password': test_pwd.strip()},
-                timeout=15,
-            )
-            diag["cw_plain_req_status"] = r_plain.status_code
-            diag["cw_plain_req_body"] = (r_plain.text or "")[:400]
-
-            # Test with homepage warmup + full Sec-Ch-Ua headers
-            s_warm = _req.Session()
-            s_warm.headers.update(cw_hdrs)
-            s_warm.headers.update({
-                'Sec-Ch-Ua': '"Google Chrome";v="131", "Chromium";v="131", "Not_A Brand";v="24"',
-                'Sec-Ch-Ua-Mobile': '?0',
-                'Sec-Ch-Ua-Platform': '"Windows"',
-            })
-            try:
-                w_home = s_warm.get('https://campusweb.in/', timeout=8)
-                diag["cw_home_status"] = w_home.status_code
-                diag["cw_home_cookies"] = list(s_warm.cookies.keys())
-            except Exception as he:
-                diag["cw_home_err"] = str(he)
-            r_warm = s_warm.post(
-                'https://api.campusweb.in/api/student-portal/login',
-                json={'net_id': test_netid.strip().lower(), 'password': test_pwd.strip()},
-                timeout=12,
-            )
-            diag["cw_warm_status"] = r_warm.status_code
-            diag["cw_warm_body"] = (r_warm.text or "")[:400]
-
-            # Test curl --http2 subprocess
-            try:
-                import subprocess
-                payload_str = json.dumps({'net_id': test_netid.strip().lower(), 'password': test_pwd.strip()})
-                cmd = [
-                    'curl', '-sS', '-i', '--http2', '-m', '12',
-                    '-X', 'POST', 'https://api.campusweb.in/api/student-portal/login',
-                    '-H', 'Content-Type: application/json',
-                    '-H', 'Origin: https://campusweb.in',
-                    '-H', 'Referer: https://campusweb.in/',
-                    '-H', f"User-Agent: {cw_hdrs['User-Agent']}",
-                    '-H', 'X-Client: web',
-                    '-H', 'X-Device-Platform: Windows',
-                    '-H', 'X-Device-Name: Chrome',
-                    '-H', 'X-Device-Model: Chrome 131.0.0.0',
-                    '-H', 'X-App-Version: 2026.10.08-sessions.3',
-                    '-H', f"X-Net-ID: {test_netid.strip().upper()}",
-                    '-d', payload_str,
-                ]
-                cp = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
-                diag["cw_curl_rc"] = cp.returncode
-                diag["cw_curl_out"] = (cp.stdout or cp.stderr or "")[:600]
-            except Exception as ce:
-                diag["cw_curl_err"] = str(ce)
-
-            # Check if Playwright chromium binary is available on Render
-            try:
-                from playwright.sync_api import sync_playwright
-                with sync_playwright() as p:
-                    b = p.chromium.launch(headless=True, args=['--no-sandbox', '--disable-dev-shm-usage'])
-                    pg = b.new_page(user_agent=cw_hdrs['User-Agent'])
-                    pg.goto('https://campusweb.in/', wait_until='domcontentloaded', timeout=15000)
-                    pw_res = pg.evaluate("""async ([nid, pwd]) => {
-                        const r = await fetch('https://api.campusweb.in/api/student-portal/login', {
-                            method: 'POST',
-                            headers: {
-                                'Content-Type': 'application/json',
-                                'X-Client': 'web',
-                                'X-Device-Platform': 'Windows',
-                                'X-Device-Name': 'Chrome',
-                                'X-Device-Model': 'Chrome 131.0.0.0',
-                                'X-App-Version': '2026.10.08-sessions.3',
-                                'X-Net-ID': nid.toUpperCase()
-                            },
-                            body: JSON.stringify({net_id: nid, password: pwd})
-                        });
-                        return {status: r.status, text: await r.text()};
-                    }""", [test_netid.strip().lower(), test_pwd.strip()])
-                    diag["cw_playwright_res"] = pw_res
-                    b.close()
-            except Exception as pwe:
-                diag["cw_playwright_err"] = str(pwe)[:400]
+            diag["cw_direct_body_preview"] = (sp_r.text or "")[:300]
+            diag["cw_relay_configured"] = bool(os.environ.get('CW_RELAY_URL'))
+            diag["portal_proxy_configured"] = bool(os.environ.get('PORTAL_PROXY') or os.environ.get('CW_PROXY'))
         except Exception as cwe:
             diag["cw_direct_exception"] = str(cwe)
 

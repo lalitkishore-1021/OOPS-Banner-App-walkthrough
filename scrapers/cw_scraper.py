@@ -36,7 +36,7 @@ CW_HEADERS = {
 
 def _create_session():
     """
-    Creates a resilient HTTP session with browser headers and IPv4 enforcement.
+    Creates a resilient HTTP session with browser headers, optional proxy, and IPv4 enforcement.
     Uses cloudscraper to bypass Cloudflare anti-bot checks on datacenter IPs.
     """
     try:
@@ -50,6 +50,9 @@ def _create_session():
         )
     except Exception:
         s = requests.Session()
+    proxy_url = (os.environ.get('PORTAL_PROXY') or os.environ.get('CW_PROXY') or '').strip()
+    if proxy_url:
+        s.proxies.update({'http': proxy_url, 'https': proxy_url})
     s.headers.update(CW_HEADERS)
     return s
 
@@ -57,7 +60,8 @@ def _create_session():
 def scrape_campusweb(netid: str, portal_pwd: str = "", acad_pwd: str = None):
     """
     Scrapes live SRM Student Portal attendance and internal marks via CampusWeb API (campusweb.in).
-    Supports authentication via Student Portal credentials, Academia credentials, or both.
+    Supports authentication via Student Portal credentials, Academia credentials, or both,
+    plus optional PORTAL_PROXY / CW_RELAY_URL routing when cloud datacenter IPs are blocked.
     """
     clean_id = (netid or "").strip()
     if '@' in clean_id:
@@ -76,11 +80,35 @@ def scrape_campusweb(netid: str, portal_pwd: str = "", acad_pwd: str = None):
         # Auto-correct common typo where student types digit 1 instead of letter l (e.g. b19209 -> bl9209)
         cand_ids.insert(0, clean_id[0] + 'l' + clean_id[2:])
 
+    relay_url = (os.environ.get('CW_RELAY_URL') or '').strip()
+    if relay_url:
+        try:
+            relay_headers = {'Content-Type': 'application/json'}
+            relay_secret = (os.environ.get('CW_RELAY_SECRET') or '').strip()
+            if relay_secret:
+                relay_headers['X-Relay-Secret'] = relay_secret
+            relay_resp = requests.post(
+                relay_url,
+                headers=relay_headers,
+                json={'net_id': cand_ids[0], 'password': portal_pwd, 'acad_pwd': acad_pwd},
+                timeout=22,
+            )
+            if relay_resp.status_code == 200:
+                relay_data = relay_resp.json()
+                if relay_data.get('success') or relay_data.get('reason') == 'invalid_credentials':
+                    return relay_data
+        except Exception as re_err:
+            print(f"[{clean_id}] CampusWeb relay notice: {re_err}")
+
     session = _create_session()
     has_auth = False
     working_portal_pwd = None
     active_id = clean_id
     headers = dict(CW_HEADERS)
+    portal_explicit_reject = False
+    portal_blocked = False
+    portal_block_status = None
+    acad_explicit_reject = False
 
     for cid in cand_ids:
         headers['X-Net-ID'] = cid.upper()
@@ -112,22 +140,25 @@ def scrape_campusweb(netid: str, portal_pwd: str = "", acad_pwd: str = None):
                         active_id = cid
                         print(f"[{cid}] CampusWeb direct Student Portal login succeeded!")
                         break
-                elif sp_res.status_code == 429:
-                    print(f"[{cid}] CampusWeb direct portal login rate limited, falling back to Academia auth...")
+                elif sp_res.status_code == 401:
+                    portal_explicit_reject = True
+                elif sp_res.status_code in (403, 429) or sp_res.status_code >= 500:
+                    portal_blocked = True
+                    portal_block_status = sp_res.status_code
             except Exception as e:
                 print(f"[{cid}] CampusWeb direct portal login notice: {e}")
 
         if has_auth:
             break
 
-        # Step 2: Academia authentication via /api/auth/login
+        # Step 2: Academia authentication via /api/auth/login (only test actual acad_pwd, or portal_pwd if not blocked)
         cand_acad_pwds = []
         if acad_pwd:
             cand_acad_pwds.append(acad_pwd)
-        if portal_pwd and portal_pwd not in cand_acad_pwds:
+        if portal_pwd and portal_pwd not in cand_acad_pwds and not portal_blocked:
             cand_acad_pwds.append(portal_pwd)
 
-        if not has_auth or not working_portal_pwd:
+        if (not has_auth or not working_portal_pwd) and cand_acad_pwds:
             for cand_pwd in cand_acad_pwds:
                 try:
                     auth_res = session.post(
@@ -151,6 +182,11 @@ def scrape_campusweb(netid: str, portal_pwd: str = "", acad_pwd: str = None):
                             active_id = cid
                             print(f"[{cid}] CampusWeb Academia auth succeeded!")
                             break
+                    elif auth_res.status_code == 401 and acad_pwd and cand_pwd == acad_pwd:
+                        acad_explicit_reject = True
+                    elif auth_res.status_code in (403, 429) or auth_res.status_code >= 500:
+                        portal_blocked = True
+                        portal_block_status = portal_block_status or auth_res.status_code
                 except Exception as ae:
                     print(f"[{cid}] CampusWeb Academia auth notice: {ae}")
 
@@ -158,10 +194,23 @@ def scrape_campusweb(netid: str, portal_pwd: str = "", acad_pwd: str = None):
             break
 
     if not has_auth:
+        if portal_explicit_reject or (not portal_pwd and acad_explicit_reject):
+            return {
+                'success': False,
+                'error': 'Invalid NetID or password. You can reset your password at https://ssp.srmist.edu.in/resetpassword/',
+                'reason': 'invalid_credentials'
+            }
+        if portal_blocked:
+            return {
+                'success': False,
+                'error': f'SRM Student Portal uses Google Sign-In, and cloud fallback was blocked (HTTP {portal_block_status or 403}). Use SRM Google Portal Sync instead.',
+                'reason': 'cw_client_blocked',
+                'status_code': portal_block_status or 403,
+            }
         return {
             'success': False,
-            'error': 'Invalid NetID or password. You can reset your password at https://ssp.srmist.edu.in/resetpassword/',
-            'reason': 'invalid_credentials'
+            'error': 'Student Portal password sync is unavailable because SRM moved to Google Sign-In. Use SRM Google Portal Sync instead.',
+            'reason': 'cw_unavailable'
         }
 
     # Step 3: Fetch Attendance & Marks concurrently (parallel thread pool, 10s timeout)
