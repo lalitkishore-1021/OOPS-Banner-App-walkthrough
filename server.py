@@ -895,8 +895,8 @@ def get_portal_data_with_fallback(net_id, portal_pwd, *args, **kwargs):
     ):
         err = 'Invalid SRM Student Portal Password. Student Portal (sp.srmist.edu.in) uses a separate password from Academia (default is your Date of Birth in DDMMYYYY format). You can reset it at https://ssp.srmist.edu.in/resetpassword/'
     elif reason in ('google_sso_required', 'portal_http_forbidden', 'cw_client_blocked', 'cw_unavailable'):
-        reason = 'google_sso_required'
-        err = 'SRM Student Portal now requires @srmist.edu.in Google Sign-In instead of NetID passwords. Use "Sign in with SRM Google Portal" to sync.'
+        reason = 'cw_client_blocked'
+        err = 'Student Portal cloud login was blocked from this US server IP (HTTP 403). Configure PORTAL_PROXY or CW_RELAY_URL with an Indian IP on the server, or use Academia login.'
     elif not err or err == 'Could not authenticate with SRM Student Portal':
         err = 'SRM Portal is busy or verifying security check. Please try clicking Try Again in a few seconds.'
     return {'success': False, 'error': err, 'reason': reason, 'attempts': (p_res or {}).get('attempts')}
@@ -1048,8 +1048,8 @@ def start_session():
                 fail_reason = p_reason
                 if not future_ac and portal_pwd_in:
                     if is_google_sso:
-                        fail_reason = 'google_sso_required'
-                        final_err = p_err or 'SRM Student Portal now requires @srmist.edu.in Google Sign-In. Tap "Sign in with SRM Google Portal" to sync.'
+                        fail_reason = 'cw_client_blocked'
+                        final_err = p_err or 'Student Portal cloud login was blocked from this US server IP (HTTP 403). Configure PORTAL_PROXY or CW_RELAY_URL with an Indian IP, or use Academia login.'
                     elif is_auth_fail:
                         fail_reason = 'invalid_credentials'
                         final_err = "Invalid SRM Student Portal ID or Password. Default password is your Date of Birth (DDMMYYYY)."
@@ -1352,8 +1352,8 @@ def portal_sync():
             ):
                 err = 'Invalid SRM Student Portal Password. Student Portal (sp.srmist.edu.in) uses a separate password from Academia (default is your Date of Birth in DDMMYYYY format). You can reset it at https://ssp.srmist.edu.in/resetpassword/'
             elif reason in ('google_sso_required', 'portal_http_forbidden', 'cw_client_blocked', 'cw_unavailable'):
-                reason = 'google_sso_required'
-                err = 'SRM Student Portal now uses @srmist.edu.in Google Sign-In instead of password login. Tap "Sign in with SRM Google Portal" to sync.'
+                reason = 'cw_client_blocked'
+                err = 'Student Portal cloud login was blocked from this US server IP (HTTP 403). Configure PORTAL_PROXY or CW_RELAY_URL with an Indian IP, or use Academia login.'
             elif not err or err == 'Could not authenticate with SRM Student Portal':
                 err = 'SRM Portal is busy or verifying security check. Please try clicking Try Again in a few seconds.'
             record_login_status(net_id, 'portal', 'Failed', error=err)
@@ -5320,7 +5320,7 @@ def like_spotted(post_id):
 
 @app.route('/ping')
 def ping():
-    return jsonify({"status": "ok", "version": "v135-google-portal-sync", "commit": "v135"})
+    return jsonify({"status": "ok", "version": "v136-simple-portal-login", "commit": "v136"})
 
 
 @app.route('/api/admin/portal_diag', methods=['GET', 'POST'])
