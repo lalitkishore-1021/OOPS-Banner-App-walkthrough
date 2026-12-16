@@ -11211,29 +11211,40 @@
                     <p class="login-subtext" id="login-mode-subtext">Use Academia credentials</p>
 
                     <div id="login-form-container">
-                        <div class="login-input-wrapper">
-                            <span class="login-input-icon"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>
-                            <input type="text" id="srm-reg" placeholder="NetID (e.g. bl9209) or Email" class="login-input" autocomplete="username" onkeydown="if(event.key==='Enter') startLiveSync();">
-                        </div>
-
-                        <div class="login-input-wrapper">
-                            <span class="login-input-icon"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>
-                            <input type="password" id="srm-pwd" placeholder="Academia Password" required class="login-input" autocomplete="current-password" onkeydown="if(event.key==='Enter') startLiveSync();">
-                            <button type="button" id="login-pwd-toggle" class="login-pwd-toggle" aria-label="Show password">
-                                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                        <div id="login-google-portal-wrap" style="display: none; width: 100%; flex-direction: column; align-items: center; gap: 8px; margin-bottom: 4px;">
+                            <button type="button" id="login-google-portal-btn" onclick="openGooglePortalSyncModal('login')" style="width: 100%; padding: 11px 14px; border-radius: 14px; border: 1.5px solid #bfdbfe; background: #ffffff; color: #0f172a; font-weight: 700; font-size: 0.84rem; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 9px; box-shadow: 0 4px 14px rgba(37,99,235,0.12); transition: all 0.2s;">
+                                <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"/><path fill="#34A853" d="M12 24c3.3 0 6.08-1.09 8.1-2.96l-3.88-3.05c-1.08.72-2.45 1.16-4.22 1.16-3.25 0-6-2.19-6.98-5.14H1.01v3.14C3.05 21.2 7.21 24 12 24Z"/><path fill="#FBBC05" d="M5.02 14.01c-.25-.74-.39-1.54-.39-2.36 0-.82.14-1.62.39-2.36V6.15H1.01C.37 7.43 0 8.87 0 11.65s.37 4.22 1.01 5.5l4.01-3.14Z"/><path fill="#EA4335" d="M12 4.75c1.8 0 3.41.62 4.68 1.84l3.51-3.51C18.07 1.19 15.3 0 12 0 7.21 0 3.05 2.8 1.01 6.86l4.01 3.14c.98-2.95 3.73-5.25 6.98-5.25Z"/></svg>
+                                <span>Sign in with SRM Google</span>
                             </button>
+                            <div style="font-size: 0.7rem; color: #64748b; text-align: center; line-height: 1.35;">Uses official <strong>@srmist.edu.in</strong> Google Portal</div>
+                            <button type="button" id="login-legacy-toggle-btn" onclick="toggleLegacyPortalInputs()" style="background: transparent; border: none; color: #2563eb; font-size: 0.72rem; font-weight: 600; cursor: pointer; padding: 2px 6px; text-decoration: underline;">Or use NetID &amp; Password</button>
                         </div>
 
-                        <div class="login-meta-row">
-                            <label class="login-remember-label" for="login-remember-toggle">
-                                <input type="checkbox" id="login-remember-toggle" class="login-remember-input" checked>
-                                <span class="login-switch-track"><span class="login-switch-thumb"></span></span>
-                                <span>Remember me</span>
-                            </label>
-                            <a href="https://academia.srmist.edu.in/" id="login-forgot-link" target="_blank" rel="noopener noreferrer" class="login-forgot-link">Forgot password?</a>
-                        </div>
+                        <div id="login-legacy-creds-wrap" style="width: 100%; display: flex; flex-direction: column; gap: 10px;">
+                            <div class="login-input-wrapper">
+                                <span class="login-input-icon"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>
+                                <input type="text" id="srm-reg" placeholder="NetID (e.g. bl9209) or Email" class="login-input" autocomplete="username" onkeydown="if(event.key==='Enter') startLiveSync();">
+                            </div>
 
-                        <button class="login-auth-btn" id="login-auth-btn" onclick="startLiveSync()">SIGN IN</button>
+                            <div class="login-input-wrapper">
+                                <span class="login-input-icon"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>
+                                <input type="password" id="srm-pwd" placeholder="Academia Password" required class="login-input" autocomplete="current-password" onkeydown="if(event.key==='Enter') startLiveSync();">
+                                <button type="button" id="login-pwd-toggle" class="login-pwd-toggle" aria-label="Show password">
+                                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                                </button>
+                            </div>
+
+                            <div class="login-meta-row">
+                                <label class="login-remember-label" for="login-remember-toggle">
+                                    <input type="checkbox" id="login-remember-toggle" class="login-remember-input" checked>
+                                    <span class="login-switch-track"><span class="login-switch-thumb"></span></span>
+                                    <span>Remember me</span>
+                                </label>
+                                <a href="https://academia.srmist.edu.in/" id="login-forgot-link" target="_blank" rel="noopener noreferrer" class="login-forgot-link">Forgot password?</a>
+                            </div>
+
+                            <button class="login-auth-btn" id="login-auth-btn" onclick="startLiveSync()">SIGN IN</button>
+                        </div>
 
                         <button type="button" id="login-mode-switch-btn" class="login-mode-switch" onclick="toggleLoginRegulationMode()">
                             2026+ Regulations? Click here
@@ -11244,7 +11255,8 @@
                         <div class="orb-pct-pill" id="login-progress-pct"><span class="orb-spinner" style="margin-right:8px;"></span><span id="login-progress-pct-text">0%</span></div>
                         <h3 id="sync-status" style="margin: 0 0 10px 0; font-size: 0.88rem; color: #0f172a; font-family: 'Space Grotesk', 'Montserrat', sans-serif; line-height: 1.4;">Connecting to Academia...</h3>
                         <div id="login-tip" style="color: #64748b; font-size: 0.76rem; min-height: 34px; padding: 0 6px; text-align: center; transition: opacity 0.3s; line-height: 1.4;">Keep a small buffer above 78% before CATs so one sick day never hurts.</div>
-                        <button id="login-back-btn" class="action-btn" style="display: none; margin-top: 12px; background: #eff6ff; border: 1px solid #93c5fd; color: #1d4ed8; border-radius: 999px; padding: 9px 22px; font-weight: 700;" onclick="document.getElementById('login-loader-container').style.display='none'; document.getElementById('login-form-container').style.display='flex'; if(typeof setOrbProgress==='function') setOrbProgress('login', 0, 'idle'); if(window.loginPenguinCtrl) window.loginPenguinCtrl.setState('idle'); this.style.display='none'; window.abortLoginSync=true;">&#8592; Try Again</button>
+                        <button id="login-google-fallback-btn" type="button" class="action-btn" style="display: none; margin-top: 8px; background: #2563eb; border: none; color: #fff; border-radius: 999px; padding: 9px 18px; font-weight: 700; font-size: 0.78rem; cursor: pointer;" onclick="document.getElementById('login-loader-container').style.display='none'; document.getElementById('login-form-container').style.display='flex'; if(typeof setOrbProgress==='function') setOrbProgress('login', 0, 'idle'); openGooglePortalSyncModal('login');">Sign in with SRM Google Portal &rarr;</button>
+                        <button id="login-back-btn" class="action-btn" style="display: none; margin-top: 12px; background: #eff6ff; border: 1px solid #93c5fd; color: #1d4ed8; border-radius: 999px; padding: 9px 22px; font-weight: 700;" onclick="document.getElementById('login-loader-container').style.display='none'; document.getElementById('login-form-container').style.display='flex'; if(typeof setOrbProgress==='function') setOrbProgress('login', 0, 'idle'); if(window.loginPenguinCtrl) window.loginPenguinCtrl.setState('idle'); this.style.display='none'; var gf=document.getElementById('login-google-fallback-btn'); if(gf) gf.style.display='none'; window.abortLoginSync=true;">&#8592; Try Again</button>
                     </div>
                 </div>
             </div>
@@ -11313,9 +11325,14 @@
                     </button>
 
                     <h2 class="login-headline">Student Portal</h2>
-                    <p class="login-subtext">Use SRM Student Portal password</p>
+                    <p class="login-subtext">Sync via @srmist.edu.in Google Auth</p>
 
                     <div class="portal-orb-form">
+                        <button type="button" onclick="openGooglePortalSyncModal('portal')" style="width: 100%; padding: 9px 12px; border-radius: 12px; border: 1.5px solid #bfdbfe; background: #ffffff; color: #0f172a; font-weight: 700; font-size: 0.78rem; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 3px 10px rgba(37,99,235,0.12);">
+                            <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"/><path fill="#34A853" d="M12 24c3.3 0 6.08-1.09 8.1-2.96l-3.88-3.05c-1.08.72-2.45 1.16-4.22 1.16-3.25 0-6-2.19-6.98-5.14H1.01v3.14C3.05 21.2 7.21 24 12 24Z"/><path fill="#FBBC05" d="M5.02 14.01c-.25-.74-.39-1.54-.39-2.36 0-.82.14-1.62.39-2.36V6.15H1.01C.37 7.43 0 8.87 0 11.65s.37 4.22 1.01 5.5l4.01-3.14Z"/><path fill="#EA4335" d="M12 4.75c1.8 0 3.41.62 4.68 1.84l3.51-3.51C18.07 1.19 15.3 0 12 0 7.21 0 3.05 2.8 1.01 6.86l4.01 3.14c.98-2.95 3.73-5.25 6.98-5.25Z"/></svg>
+                            <span>Sign in with SRM Google</span>
+                        </button>
+
                         <div class="login-input-wrapper">
                             <span class="login-input-icon"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>
                             <input type="text" id="portal-modal-netid" placeholder="NetID (e.g. bl9209)" class="login-input" autocomplete="username" onkeydown="if(event.key==='Enter') submitPortalSync();">
@@ -11348,6 +11365,59 @@
                     </div>
                 </div>
             </div>
+        </div>
+    </div>
+
+    <!-- GOOGLE SSO STUDENT PORTAL SYNC MODAL -->
+    <div id="google-portal-sync-modal" style="display: none; position: fixed; inset: 0; width: 100%; height: 100%; z-index: 10005; align-items: center; justify-content: center; background: rgba(15, 23, 42, 0.65); backdrop-filter: blur(10px); padding: 16px; overflow-y: auto;">
+        <div style="width: 100%; max-width: 440px; background: #ffffff; color: #0f172a; border-radius: 22px; padding: 24px 22px; box-shadow: 0 24px 60px rgba(15, 23, 42, 0.3); position: relative; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+            <button type="button" onclick="closeGooglePortalSyncModal()" aria-label="Close" style="position: absolute; top: 16px; right: 16px; background: #f1f5f9; border: 1px solid #cbd5e1; color: #475569; border-radius: 50%; width: 30px; height: 30px; cursor: pointer; display: flex; align-items: center; justify-content: center; font-weight: 700;">&times;</button>
+
+            <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 6px;">
+                <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"/><path fill="#34A853" d="M12 24c3.3 0 6.08-1.09 8.1-2.96l-3.88-3.05c-1.08.72-2.45 1.16-4.22 1.16-3.25 0-6-2.19-6.98-5.14H1.01v3.14C3.05 21.2 7.21 24 12 24Z"/><path fill="#FBBC05" d="M5.02 14.01c-.25-.74-.39-1.54-.39-2.36 0-.82.14-1.62.39-2.36V6.15H1.01C.37 7.43 0 8.87 0 11.65s.37 4.22 1.01 5.5l4.01-3.14Z"/><path fill="#EA4335" d="M12 4.75c1.8 0 3.41.62 4.68 1.84l3.51-3.51C18.07 1.19 15.3 0 12 0 7.21 0 3.05 2.8 1.01 6.86l4.01 3.14c.98-2.95 3.73-5.25 6.98-5.25Z"/></svg>
+                <h3 style="margin: 0; font-size: 1.08rem; font-weight: 800;">SRM Google Portal Sync</h3>
+            </div>
+            <p style="margin: 0 0 14px 0; font-size: 0.79rem; color: #475569; line-height: 1.45;">
+                SRM Student Portal (<strong>sp.srmist.edu.in</strong>) moved to <strong>@srmist.edu.in</strong> Google Sign-In. Sign in with Google on SRM Portal, then run the 1-Tap Sync below.
+            </p>
+
+            <div id="google-sync-status-pill" style="display: flex; align-items: center; gap: 8px; background: #eff6ff; border: 1px solid #bfdbfe; color: #1e3a8a; border-radius: 12px; padding: 9px 12px; font-size: 0.78rem; font-weight: 600; margin-bottom: 14px;">
+                <span class="orb-spinner" style="flex-shrink: 0;"></span>
+                <span id="google-sync-status-text">Initializing secure sync session...</span>
+            </div>
+
+            <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 14px; padding: 12px 14px; margin-bottom: 10px;">
+                <div style="font-size: 0.72rem; font-weight: 700; color: #2563eb; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 6px;">Step 1 &middot; Sign in to Official Portal</div>
+                <a href="https://sp.srmist.edu.in/srmiststudentportal/students/loginManager/youLogin.jsp" target="_blank" rel="noopener noreferrer" style="display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; padding: 10px 12px; background: #2563eb; color: #fff; border-radius: 10px; font-size: 0.82rem; font-weight: 700; text-decoration: none; box-sizing: border-box;">
+                    <span>Open sp.srmist.edu.in &amp; Sign in with Google</span>
+                    <span>&#8599;</span>
+                </a>
+                <div style="margin-top: 6px; font-size: 0.72rem; color: #64748b;">Sign in using your <strong>@srmist.edu.in</strong> account (you never enter your Google password here).</div>
+            </div>
+
+            <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 14px; padding: 12px 14px; margin-bottom: 10px;">
+                <div style="font-size: 0.72rem; font-weight: 700; color: #2563eb; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 8px;">Step 2 &middot; Run Sync on SRM Portal Tab</div>
+                <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
+                    <a id="google-sync-bookmarklet-a" href="#" onclick="event.preventDefault(); copyGooglePortalBookmarklet();" style="flex: 1 1 160px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 9px 10px; background: #0f172a; color: #fff; border-radius: 10px; font-size: 0.76rem; font-weight: 700; text-decoration: none; cursor: grab;" title="Drag to Bookmarks Bar or Click to Copy Bookmark URL">
+                        <span>&#9889; Sync SRM Hub (Bookmark)</span>
+                    </a>
+                    <button type="button" id="google-sync-copy-js-btn" onclick="copyGooglePortalConsoleScript()" style="flex: 1 1 140px; padding: 9px 10px; background: #eff6ff; border: 1px solid #93c5fd; color: #1d4ed8; border-radius: 10px; font-size: 0.76rem; font-weight: 700; cursor: pointer;">
+                        Copy Console Script
+                    </button>
+                </div>
+                <div style="font-size: 0.71rem; color: #475569; line-height: 1.45;">
+                    <strong>Desktop:</strong> Drag <em>Sync SRM Hub</em> to bookmarks bar &amp; click it on SRM Portal, OR click <em>Copy Console Script</em> and paste in DevTools Console (<kbd>F12</kbd>).<br>
+                    <strong>Mobile:</strong> Tap <em>Sync SRM Hub</em> to copy URL &rarr; edit any bookmark's URL &rarr; on sp.srmist.edu.in type the bookmark name in the address bar &amp; tap it.
+                </div>
+            </div>
+
+            <details style="font-size: 0.74rem; color: #475569;">
+                <summary style="cursor: pointer; font-weight: 600; color: #334155; padding: 4px 0;">Blocked by extension? Paste manual sync payload</summary>
+                <div style="margin-top: 8px; display: flex; flex-direction: column; gap: 6px;">
+                    <textarea id="google-sync-manual-json" rows="3" placeholder="Paste window._srmHubPayload JSON here..." style="width: 100%; border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px; font-size: 0.72rem; font-family: monospace; box-sizing: border-box;"></textarea>
+                    <button type="button" onclick="submitManualPortalJson()" style="padding: 8px 12px; background: #1e293b; color: #fff; border: none; border-radius: 8px; font-size: 0.76rem; font-weight: 700; cursor: pointer;">Import Pasted Data</button>
+                </div>
+            </details>
         </div>
     </div>
 
@@ -14042,82 +14112,37 @@
                         statusBox.style.border = '1px solid #fecdd3';
                         statusBox.style.color = '#be123c';
                         const err = data.error || 'Failed to authenticate with SRM Student Portal.';
-                        const isCredentialIssue = /password|credential|locked|invalid|user id/i.test(err);
-                        const resetLink = isCredentialIssue 
-                            ? `<div style="margin-top:6px;"><a href="https://ssp.srmist.edu.in/resetpassword/" target="_blank" rel="noopener noreferrer" style="color: #2563eb; text-decoration: underline; font-weight: 700; font-size: 0.78rem;">Click here to reset your Portal Password on SSP &rarr;</a></div>` 
-                            : '';
-                        statusBox.innerHTML = `<div>${err}</div>${resetLink}`;
+                        const isGoogleSso = data.reason === 'google_sso_required' || /google sign-in|google portal/i.test(err);
+                        const isCredentialIssue = !isGoogleSso && /password|credential|locked|invalid|user id/i.test(err);
+                        const actionLink = isGoogleSso
+                            ? `<div style="margin-top:6px;"><button type="button" onclick="openGooglePortalSyncModal('portal')" style="background:#2563eb;color:#fff;border:none;border-radius:8px;padding:6px 12px;font-weight:700;font-size:0.76rem;cursor:pointer;">Sign in with SRM Google Portal &rarr;</button></div>`
+                            : (isCredentialIssue
+                                ? `<div style="margin-top:6px;"><a href="https://ssp.srmist.edu.in/resetpassword/" target="_blank" rel="noopener noreferrer" style="color: #2563eb; text-decoration: underline; font-weight: 700; font-size: 0.78rem;">Click here to reset your Portal Password on SSP &rarr;</a></div>`
+                                : '');
+                        statusBox.innerHTML = `<div>${err}</div>${actionLink}`;
                     }
                     return;
                 }
-                
-                // Success - store password locally for 3-hr background auto sync
+
+                // Success - store credentials locally and hydrate dashboard
                 localStorage.setItem('syncPortalPwd', portalPwd);
                 localStorage.setItem('syncPortalNetId', netId);
-                localStorage.setItem('lastAutoSyncTime', Date.now().toString());
-                localStorage.setItem('lastSyncSuccessTime', Date.now().toString());
-                const portalBanner = document.getElementById('sync-reminder-banner');
-                if (portalBanner) portalBanner.style.display = 'none';
-                const portalSyncDot = document.getElementById('sync-breathing-ring');
-                if (portalSyncDot) {
-                    portalSyncDot.className = navigator.onLine ? 'breathing-ring' : 'breathing-ring offline';
-                }
-                
-                const attList = Array.isArray(data.data) ? data.data : [];
-                const marksList = Array.isArray(data.marks) ? data.marks : [];
-                
-                if (attList.length > 0) {
-                    localStorage.setItem('squadAttendance', JSON.stringify(attList));
-                    try { renderAttendance(attList); } catch(e) { console.error('Attendance render error:', e); }
-                }
-                if (marksList.length > 0) {
-                    localStorage.setItem('squadMarks', JSON.stringify(marksList));
-                    try { renderMarks(marksList); } catch(e) { console.error('Marks render error:', e); }
-                }
-                if (Array.isArray(data.courses) && data.courses.length > 0) {
-                    localStorage.setItem('squadCourses', JSON.stringify(data.courses));
-                }
-                
-                if (data.profile && data.profile.name) {
-                    const existingProf = JSON.parse(localStorage.getItem('squadProfile') || '{}');
-                    const mergedProf = Object.assign({}, existingProf, data.profile);
-                    if (!mergedProf.regNo && mergedProf.reg_no) mergedProf.regNo = mergedProf.reg_no;
-                    localStorage.setItem('squadProfile', JSON.stringify(mergedProf));
-                    try { renderProfile(mergedProf); } catch(e) {}
-                    try { updateWelcomeGreeting(mergedProf); } catch(e) {}
-                    try { updateHomeState(); } catch(e) {}
-                }
-                if (data.timetable && Object.values(data.timetable).some(arr => Array.isArray(arr) && arr.length > 0)) {
-                    localStorage.setItem('squadTimetable', JSON.stringify(data.timetable));
-                    try { renderTimetable(data.timetable); } catch(e) {}
-                }
+                applyPortalSyncResult(data, { netId, fromLogin: false });
 
-                // Update home attendance stat display
-                const homeAttVal = document.getElementById('home-att-val');
-                if (homeAttVal && attList.length > 0) {
-                    let totalCond = 0, totalAtt = 0;
-                    attList.forEach(s => {
-                        totalCond += (parseInt(s.conducted) || 0);
-                        totalAtt += (parseInt(s.present !== undefined ? s.present : (s.conducted - (s.absent || 0))) || 0);
-                    });
-                    if (totalCond > 0) {
-                        homeAttVal.innerText = ((totalAtt / totalCond) * 100).toFixed(1) + '%';
-                    }
-                }
-                
                 portalOrbAnim.finish('success');
                 if (window.portalPenguinCtrl) window.portalPenguinCtrl.setState('phew');
+                const attCount = Array.isArray(data.data) ? data.data.length : 0;
+                const marksCount = Array.isArray(data.marks) ? data.marks.length : 0;
                 if (statusBox) {
                     statusBox.style.background = '#f0fdf4';
                     statusBox.style.border = '1px solid #bbf7d0';
                     statusBox.style.color = '#15803d';
-                    statusBox.innerText = `Synced ${attList.length} courses & ${marksList.length} marks in ${syncSeconds}s`;
+                    statusBox.innerText = `Synced ${attCount} courses & ${marksCount} marks in ${syncSeconds}s`;
                 }
-                
+
                 if (typeof playUiSound === 'function') playUiSound('chime');
                 if (typeof triggerHaptic === 'function') triggerHaptic('success');
-                try { if (typeof syncLeaderboardSnapshot === 'function') syncLeaderboardSnapshot(true); } catch(e) {}
-                
+
                 setTimeout(() => {
                     closePortalSyncModal();
                 }, 850);
@@ -14374,6 +14399,11 @@
                     if (window.loginPenguinCtrl) window.loginPenguinCtrl.setState('idle');
                     statusText.innerText = ` ${result ? result.error : 'Unknown error'} (Failed after ${secondsPassed}s)`;
                     statusText.style.color = "#e11d48";
+                    const googleFallbackBtn = document.getElementById('login-google-fallback-btn');
+                    if (googleFallbackBtn) {
+                        const isGoogleSso = result && (result.reason === 'google_sso_required' || /google sign-in|google portal/i.test(result.error || ''));
+                        googleFallbackBtn.style.display = isGoogleSso ? 'inline-flex' : 'none';
+                    }
                     let backBtn = document.getElementById('login-back-btn');
                     if (backBtn) backBtn.style.display = 'inline-flex';
                     return;
@@ -14386,10 +14416,6 @@
                 if (typeof playUiSound === 'function') playUiSound('chime');
                 if (typeof triggerHaptic === 'function') triggerHaptic('success');
 
-                isLoggedIn = true;
-                    updateHomeState();
-                localStorage.setItem("isLoggedIn", "true");
-                
                 // Store credentials for auto background sync based on Remember Me toggle
                 const rememberAcad = document.getElementById('login-remember-toggle');
                 const shouldRemember = !rememberAcad || rememberAcad.checked;
@@ -14406,116 +14432,15 @@
                     if (savedPortalPwd && currentNetId) {
                         localStorage.setItem("syncPortalNetId", currentNetId);
                     }
-                }
-                localStorage.setItem("syncBatch", currentBatch);
-                localStorage.setItem("lastAutoSyncTime", Date.now().toString());
-                localStorage.setItem("lastSyncSuccessTime", Date.now().toString());
-                if (!isPortal2026) {
                     localStorage.setItem("lastAcademiaSyncTime", Date.now().toString());
                 }
+                localStorage.setItem("syncBatch", currentBatch);
 
-                updateHomeState();
-
-                const attList = Array.isArray(result.data) ? result.data : [];
-                const marksList = Array.isArray(result.marks) ? result.marks : [];
-                const ttDict = result.timetable || {};
-                const profile = result.profile || {};
-
-                // Safe Profile update: reject dummy/incomplete names if valid cached profile exists
-                const existingProf = JSON.parse(localStorage.getItem('squadProfile') || '{}');
-                // isRealName: must have a space (first + last name), be longer than 5 chars, not be a netid/regNo pattern
-                const isRealName = (n) => {
-                    if (!n || typeof n !== 'string') return false;
-                    const t = n.trim();
-                    if (t.length < 4) return false;
-                    if (t.toLowerCase().includes('offline')) return false;
-                    if (t.toLowerCase() === 'student') return false;
-                    // NetID pattern: 2-3 uppercase letters followed by 3-6 digits (e.g. SG8215, BL9209)
-                    if (/^[A-Z]{1,4}\d{3,8}$/i.test(t)) return false;
-                    // RegNo pattern: starts with RA or similar + 13+ chars
-                    if (/^RA\d{10,}/i.test(t)) return false;
-                    // A real name should have at least one space OR be long (> 8 chars)
-                    return t.includes(' ') || t.length > 8;
-                };
-                const isDummyProf = !isRealName(profile.name);
-                const existingIsReal = isRealName(existingProf && existingProf.name);
-                if (!isDummyProf) {
-                    // Merge: keep existing profile's good fields if new profile is missing them
-                    const mergedProf = Object.assign({}, existingProf, profile);
-                    localStorage.setItem('squadProfile', JSON.stringify(mergedProf));
-                    try { renderProfile(mergedProf); } catch (e) { console.error("Profile Render Error:", e); }
-                } else if (existingIsReal) {
-                    // New sync gave bad profile data — keep showing the cached real profile
-                    try { renderProfile(existingProf); } catch (e) {}
-                } else if (profile && profile.name) {
-                    // No cached real profile either — show whatever we have
-                    localStorage.setItem('squadProfile', JSON.stringify(profile));
-                    try { renderProfile(profile); } catch (e) {}
-                }
-
-                // Safe Timetable update: do not overwrite existing timetable if new timetable has 0 classes
-                const existingTT = JSON.parse(localStorage.getItem('squadTimetable') || '{}');
-                const newHasClasses = ttDict && Object.values(ttDict).some(arr => Array.isArray(arr) && arr.length > 0);
-                const oldHasClasses = existingTT && Object.values(existingTT).some(arr => Array.isArray(arr) && arr.length > 0);
-
-                if (newHasClasses) {
-                    localStorage.setItem('squadTimetable', JSON.stringify(ttDict));
-                    try { renderTimetable(ttDict); } catch (e) { console.error("Timetable Render Error:", e); }
-                } else if (oldHasClasses) {
-                    try { renderTimetable(existingTT); } catch (e) {}
-                } else {
-                    localStorage.setItem('squadTimetable', JSON.stringify(ttDict));
-                    try { renderTimetable(ttDict); } catch (e) {}
-                }
-                if (Array.isArray(result.courses) && result.courses.length > 0) {
-                    localStorage.setItem('squadCourses', JSON.stringify(result.courses));
-                }
-                try { initBackgroundPushService(); } catch(e) {}
-                
-                // Only overwrite attendance/marks if server returned real data
-                if (attList.length > 0) {
-                    localStorage.setItem('squadAttendance', JSON.stringify(attList));
-                    try { renderAttendance(attList); } catch (e) { console.error("Attendance Render Error:", e); }
-                } else {
-                    // Try to render previously saved data
-                    try { const saved = JSON.parse(localStorage.getItem('squadAttendance') || '[]'); if (saved.length > 0) renderAttendance(saved); } catch(e) {}
-                }
-                if (marksList.length > 0) {
-                    localStorage.setItem('squadMarks', JSON.stringify(marksList));
-                    try { renderMarks(marksList); } catch (e) { console.error("Marks Render Error:", e); }
-                } else {
-                    try { const saved = JSON.parse(localStorage.getItem('squadMarks') || '[]'); if (saved.length > 0) renderMarks(saved); } catch(e) {}
-                }
-
-                try { autoEnableNotificationsByDefault(); } catch(e) {}
-                try { syncStudentScheduleToServiceWorker(ttDict, attList, profile); } catch(e) {}
-                try { if (typeof syncLeaderboardSnapshot === 'function') syncLeaderboardSnapshot(true); } catch(e) {}
-
-                setTimeout(() => {
-                    setOrbProgress('login', 0, 'idle');
-                    if (window.loginPenguinCtrl) window.loginPenguinCtrl.setState('idle');
-                    const loginView = document.getElementById('login-view');
-                    if (loginView) loginView.style.display = 'none';
-                    
-                    let mc = document.getElementById('main-content');
-                    if (mc) {
-                        mc.style.display = 'block';
-                        mc.classList.add('content-visible');
-                    }
-                    switchView('home-view');
-                    
-                    const navButtons = document.getElementById('navButtons');
-                    if (navButtons) navButtons.style.display = 'flex';
-                    
-                    const header = document.querySelector('.site-header');
-                    if (header) header.style.display = 'flex';
-                    
-                    const appNav = document.querySelector('.app-nav');
-                    if (appNav) appNav.style.display = 'flex';
-                    
-                    const fab = document.getElementById('ai-fab');
-                    if (fab) fab.classList.remove('hidden-fab');
-                }, 850);
+                applyPortalSyncResult(result, {
+                    netId: currentNetId,
+                    fromLogin: true,
+                    transitionDelayMs: 850,
+                });
 
             } catch (e) {
                 console.error("Login sync exception:", e);
@@ -14637,7 +14562,7 @@
                                     homeAttVal.innerText = ((totalAtt / totalCond) * 100).toFixed(1) + '%';
                                 }
                             }
-                        } else if (pData.error && /password|credential|invalid/i.test(pData.error)) {
+                        } else if (pData.reason !== 'google_sso_required' && pData.error && /password|credential|invalid/i.test(pData.error)) {
                             authFailed = true;
                         }
                     } catch(pe) {
@@ -18090,6 +18015,309 @@ function checkAndShowHolidayBanner(viewId) {
 
         window.currentLoginMode = 'academia';
 
+        function applyPortalSyncResult(result, opts = {}) {
+            const netId = (opts.netId || result.net_id || (result.profile && result.profile.net_id) || localStorage.getItem('syncPortalNetId') || '').split('@')[0].trim().toLowerCase();
+            if (netId) {
+                const prevNetId = (localStorage.getItem('syncRegNo') || '').split('@')[0].trim().toLowerCase();
+                if (opts.clearOtherUser && prevNetId && prevNetId !== netId) {
+                    localStorage.removeItem('squadAttendance');
+                    localStorage.removeItem('squadMarks');
+                    localStorage.removeItem('syncPortalPwd');
+                    localStorage.removeItem('syncPortalNetId');
+                    localStorage.removeItem('squadTimetable');
+                    localStorage.removeItem('squadCourses');
+                    localStorage.removeItem('squadProfile');
+                }
+                if (!localStorage.getItem('syncRegNo') || opts.clearOtherUser) {
+                    localStorage.setItem('syncRegNo', netId);
+                }
+                localStorage.setItem('syncPortalNetId', netId);
+            }
+            if (opts.loginMode) localStorage.setItem('loginMode', opts.loginMode);
+            isLoggedIn = true;
+            localStorage.setItem('isLoggedIn', 'true');
+            localStorage.setItem('lastAutoSyncTime', Date.now().toString());
+            localStorage.setItem('lastSyncSuccessTime', Date.now().toString());
+
+            const portalBanner = document.getElementById('sync-reminder-banner');
+            if (portalBanner) portalBanner.style.display = 'none';
+            const portalSyncDot = document.getElementById('sync-breathing-ring');
+            if (portalSyncDot) portalSyncDot.className = navigator.onLine ? 'breathing-ring' : 'breathing-ring offline';
+
+            const attList = Array.isArray(result.data) ? result.data : [];
+            const marksList = Array.isArray(result.marks) ? result.marks : [];
+            const ttDict = result.timetable || {};
+            const profile = result.profile || {};
+
+            const existingProf = JSON.parse(localStorage.getItem('squadProfile') || '{}');
+            const isRealName = (n) => {
+                if (!n || typeof n !== 'string') return false;
+                const t = n.trim();
+                if (t.length < 4 || t.toLowerCase().includes('offline') || t.toLowerCase() === 'student') return false;
+                if (/^[A-Z]{1,4}\d{3,8}$/i.test(t) || /^RA\d{10,}/i.test(t)) return false;
+                return t.includes(' ') || t.length > 8;
+            };
+            const isDummyProf = !isRealName(profile.name);
+            const existingIsReal = isRealName(existingProf && existingProf.name);
+            if (!isDummyProf) {
+                const mergedProf = Object.assign({}, existingProf, profile);
+                if (!mergedProf.regNo && mergedProf.reg_no) mergedProf.regNo = mergedProf.reg_no;
+                localStorage.setItem('squadProfile', JSON.stringify(mergedProf));
+                try { renderProfile(mergedProf); } catch (e) {}
+                try { updateWelcomeGreeting(mergedProf); } catch (e) {}
+            } else if (existingIsReal) {
+                try { renderProfile(existingProf); } catch (e) {}
+                try { updateWelcomeGreeting(existingProf); } catch (e) {}
+            } else if (profile && profile.name) {
+                if (!profile.regNo && profile.reg_no) profile.regNo = profile.reg_no;
+                localStorage.setItem('squadProfile', JSON.stringify(profile));
+                try { renderProfile(profile); } catch (e) {}
+                try { updateWelcomeGreeting(profile); } catch (e) {}
+            }
+
+            try { updateHomeState(); } catch (e) {}
+
+            const existingTT = JSON.parse(localStorage.getItem('squadTimetable') || '{}');
+            const newHasClasses = ttDict && Object.values(ttDict).some(arr => Array.isArray(arr) && arr.length > 0);
+            const oldHasClasses = existingTT && Object.values(existingTT).some(arr => Array.isArray(arr) && arr.length > 0);
+            if (newHasClasses) {
+                localStorage.setItem('squadTimetable', JSON.stringify(ttDict));
+                try { renderTimetable(ttDict); } catch (e) {}
+            } else if (oldHasClasses) {
+                try { renderTimetable(existingTT); } catch (e) {}
+            } else {
+                localStorage.setItem('squadTimetable', JSON.stringify(ttDict));
+                try { renderTimetable(ttDict); } catch (e) {}
+            }
+            if (Array.isArray(result.courses) && result.courses.length > 0) {
+                localStorage.setItem('squadCourses', JSON.stringify(result.courses));
+            }
+            if (attList.length > 0) {
+                localStorage.setItem('squadAttendance', JSON.stringify(attList));
+                try { renderAttendance(attList); } catch (e) {}
+            } else {
+                try { const saved = JSON.parse(localStorage.getItem('squadAttendance') || '[]'); if (saved.length > 0) renderAttendance(saved); } catch (e) {}
+            }
+            if (marksList.length > 0) {
+                localStorage.setItem('squadMarks', JSON.stringify(marksList));
+                try { renderMarks(marksList); } catch (e) {}
+            } else {
+                try { const saved = JSON.parse(localStorage.getItem('squadMarks') || '[]'); if (saved.length > 0) renderMarks(saved); } catch (e) {}
+            }
+
+            const homeAttVal = document.getElementById('home-att-val');
+            if (homeAttVal && attList.length > 0) {
+                let totalCond = 0, totalAtt = 0;
+                attList.forEach(s => {
+                    totalCond += (parseInt(s.conducted) || 0);
+                    totalAtt += (parseInt(s.present !== undefined ? s.present : (s.conducted - (s.absent || 0))) || 0);
+                });
+                if (totalCond > 0) homeAttVal.innerText = ((totalAtt / totalCond) * 100).toFixed(1) + '%';
+            }
+
+            try { initBackgroundPushService(); } catch (e) {}
+            try { autoEnableNotificationsByDefault(); } catch (e) {}
+            try { syncStudentScheduleToServiceWorker(ttDict, attList, profile); } catch (e) {}
+            try { if (typeof syncLeaderboardSnapshot === 'function') syncLeaderboardSnapshot(true); } catch (e) {}
+
+            if (opts.fromLogin) {
+                const delay = opts.transitionDelayMs || 250;
+                setTimeout(() => {
+                    if (typeof setOrbProgress === 'function') setOrbProgress('login', 0, 'idle');
+                    if (window.loginPenguinCtrl) window.loginPenguinCtrl.setState('idle');
+                    const loginView = document.getElementById('login-view');
+                    if (loginView) loginView.style.display = 'none';
+                    const mc = document.getElementById('main-content');
+                    if (mc) {
+                        mc.style.display = 'block';
+                        mc.classList.add('content-visible');
+                    }
+                    switchView('home-view');
+                    const navButtons = document.getElementById('navButtons');
+                    if (navButtons) navButtons.style.display = 'flex';
+                    const header = document.querySelector('.site-header');
+                    if (header) header.style.display = 'flex';
+                    const appNav = document.querySelector('.app-nav');
+                    if (appNav) appNav.style.display = 'flex';
+                    const fab = document.getElementById('ai-fab');
+                    if (fab) fab.classList.remove('hidden-fab');
+                }, delay);
+            }
+        }
+
+        window._googlePortalPollTimer = null;
+        window._googlePortalSyncToken = '';
+        window._googlePortalSyncOrigin = 'login';
+
+        function buildGooglePortalSyncCode(syncToken) {
+            const hubOrigin = BACKEND_URL;
+            const frontOrigin = window.location.origin + window.location.pathname;
+            const tok = (syncToken || '').replace(/[^A-Za-z0-9_-]/g, '');
+            return `(async()=>{const H=${JSON.stringify(hubOrigin)},F=${JSON.stringify(frontOrigin)},T=${JSON.stringify(tok)};if(!location.hostname.includes('srmist.edu.in')){alert('Open https://sp.srmist.edu.in and sign in with your @srmist.edu.in Google account first, then click this Sync bookmark.');return;}let b=document.getElementById('srm-hub-sync-box');if(!b){b=document.createElement('div');b.id='srm-hub-sync-box';b.style.cssText='position:fixed;bottom:18px;right:18px;z-index:999999;background:#0f172a;color:#fff;padding:14px 18px;border-radius:14px;box-shadow:0 12px 32px rgba(0,0,0,0.35);font-family:system-ui,-apple-system,sans-serif;font-size:13px;max-width:320px;line-height:1.45;border:1px solid #334155;';document.body.appendChild(b);}const say=m=>{b.innerHTML=m;};say('<b>SRM Student Hub</b><br>Fetching Attendance &amp; Profile...');const R='/srmiststudentportal/students/report/';const getT=async(u,p)=>{const o=p?{method:'POST',credentials:'include',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:p}:{credentials:'include'};const r=await fetch(u,o);return await r.text();};let att=await getT(R+'studentAttendanceDetails.jsp');if(!att.includes('<tr')){await getT('/srmiststudentportal/students/template/HRDSystem.jsp').catch(()=>{});att=await getT(R+'studentAttendanceDetails.jsp');}if((att.includes('g_id_onload')||att.includes('youLogin'))&&!att.includes('<tr')){say('<b>SRM Student Hub</b><br>Please sign in with your <b>@srmist.edu.in Google account</b> first, then run Sync again.');return;}const[marks,tt,prof]=await Promise.all([getT(R+'studentInternalMarkDetails.jsp'),getT(R+'studentTimeTableDetails.jsp','iden=10&filter=&hdnFormDetails=1&csrfPreventionSalt='),getT(R+'studentPersonalDetails.jsp')]);say('<b>SRM Student Hub</b><br>Fetching component-wise internal marks...');const re=/funViewComponentWiseMarks\\(\\s*['"]([^'"]+)['"]\\s*,\\s*['"][^'"]*['"]\\s*,\\s*['"][^'"]*['"]\\s*,\\s*(\\d+)\\s*\\)/g;const jobs=[];let m;while((m=re.exec(marks))!==null){const sid=m[1],st=m[2];jobs.push(getT(R+'studentInternalMarkDetailsInner.jsp','iden=1&hdnSubjectId='+encodeURIComponent(sid)+'&status='+encodeURIComponent(st)).then(html=>({subject_id:sid,status:st,html})).catch(()=>null));}const inner=(await Promise.all(jobs)).filter(Boolean);say('<b>SRM Student Hub</b><br>Syncing to SRM Student Hub...');const payload={sync_token:T,att_html:att,marks_html:marks,inner_marks:inner,tt_html:tt,prof_html:prof};try{const res=await fetch(H+'/api/portal_import',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});const out=await res.json();if(!out.success){say('<b>Sync Failed</b><br>'+(out.error||'Could not parse portal pages.'));return;}const pUrl=F+(F.includes('?')?'&':'?')+'portal_pickup='+encodeURIComponent(out.pickup_code);if(out.token_matched){say('<b>Synced!</b> ('+out.att_count+' courses, '+out.marks_count+' marks)<br>Return to your SRM Student Hub tab — or <a href="'+pUrl+'" style="color:#60a5fa;font-weight:700;">Open Hub Now &rarr;</a>');}else{say('<b>Synced!</b> ('+out.att_count+' courses, '+out.marks_count+' marks)<br><a href="'+pUrl+'" style="color:#60a5fa;font-weight:700;display:inline-block;margin-top:6px;">Open SRM Student Hub &rarr;</a>');}}catch(e){window._srmHubPayload=payload;const s=JSON.stringify(payload);try{await navigator.clipboard.writeText(s);say('<b>Upload blocked by browser</b><br>Sync data copied to clipboard! Paste it inside SRM Student Hub.');}catch(_){console.log('SRM_HUB_PAYLOAD:',s);say('<b>Upload blocked by browser</b><br>Copy JSON from DevTools Console (<code>window._srmHubPayload</code>) and paste in SRM Student Hub.');}}})();`;
+        }
+
+        async function openGooglePortalSyncModal(originMode = 'login') {
+            window._googlePortalSyncOrigin = originMode;
+            const modal = document.getElementById('google-portal-sync-modal');
+            const pill = document.getElementById('google-sync-status-pill');
+            const statusEl = document.getElementById('google-sync-status-text');
+            if (!modal) return;
+            modal.style.display = 'flex';
+            if (window._googlePortalPollTimer) {
+                clearInterval(window._googlePortalPollTimer);
+                window._googlePortalPollTimer = null;
+            }
+            if (pill) {
+                pill.style.background = '#eff6ff';
+                pill.style.borderColor = '#bfdbfe';
+                pill.style.color = '#1e3a8a';
+            }
+            if (statusEl) statusEl.innerText = 'Starting secure sync session...';
+
+            const netHint = ((document.getElementById('portal-modal-netid') && document.getElementById('portal-modal-netid').value) || (document.getElementById('srm-reg') && document.getElementById('srm-reg').value) || '').split('@')[0].trim().toLowerCase();
+            let token = '';
+            try {
+                const res = await fetch(`${BACKEND_URL}/api/portal_import_session`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-App-Key': 'srm-hub-protected-x9f2' },
+                    body: JSON.stringify({ netid: netHint })
+                });
+                const out = await res.json();
+                if (out && out.sync_token) token = out.sync_token;
+            } catch (e) {}
+
+            window._googlePortalSyncToken = token;
+            const bmEl = document.getElementById('google-sync-bookmarklet-a');
+            if (bmEl) bmEl.href = 'javascript:' + encodeURIComponent(buildGooglePortalSyncCode(token));
+
+            if (!token) {
+                if (statusEl) statusEl.innerText = 'Server waking up — you can still sync & click Open Hub link!';
+                return;
+            }
+            if (statusEl) statusEl.innerText = 'Waiting for sync from sp.srmist.edu.in...';
+
+            window._googlePortalPollTimer = setInterval(async () => {
+                if (modal.style.display === 'none') {
+                    clearInterval(window._googlePortalPollTimer);
+                    return;
+                }
+                try {
+                    const stRes = await fetch(`${BACKEND_URL}/api/portal_import_status/${encodeURIComponent(token)}`);
+                    const stData = await stRes.json();
+                    if (stData.status === 'done' && stData.result && stData.result.success) {
+                        clearInterval(window._googlePortalPollTimer);
+                        window._googlePortalPollTimer = null;
+                        if (pill) {
+                            pill.style.background = '#f0fdf4';
+                            pill.style.borderColor = '#bbf7d0';
+                            pill.style.color = '#15803d';
+                        }
+                        const r = stData.result;
+                        const cLen = Array.isArray(r.data) ? r.data.length : 0;
+                        const mLen = Array.isArray(r.marks) ? r.marks.length : 0;
+                        if (statusEl) statusEl.innerText = `Synced ${cLen} courses & ${mLen} marks via Google Portal!`;
+                        applyPortalSyncResult(r, {
+                            netId: r.net_id,
+                            loginMode: 'portal2026',
+                            clearOtherUser: originMode === 'login',
+                            fromLogin: originMode === 'login',
+                            transitionDelayMs: 650
+                        });
+                        if (typeof playUiSound === 'function') playUiSound('chime');
+                        setTimeout(() => {
+                            closeGooglePortalSyncModal();
+                            if (originMode === 'portal') closePortalSyncModal();
+                        }, 700);
+                    } else if (stData.status === 'expired') {
+                        clearInterval(window._googlePortalPollTimer);
+                        if (statusEl) statusEl.innerText = 'Session expired. Close & reopen to refresh.';
+                    }
+                } catch (e) {}
+            }, 2000);
+        }
+
+        function closeGooglePortalSyncModal() {
+            if (window._googlePortalPollTimer) {
+                clearInterval(window._googlePortalPollTimer);
+                window._googlePortalPollTimer = null;
+            }
+            const modal = document.getElementById('google-portal-sync-modal');
+            if (modal) modal.style.display = 'none';
+        }
+
+        async function copyGooglePortalBookmarklet() {
+            const url = 'javascript:' + encodeURIComponent(buildGooglePortalSyncCode(window._googlePortalSyncToken || ''));
+            try {
+                await navigator.clipboard.writeText(url);
+                const el = document.getElementById('google-sync-status-text');
+                if (el) el.innerText = 'Bookmarklet URL copied! Save/edit a bookmark with this URL, then tap it on sp.srmist.edu.in.';
+            } catch (e) {
+                window.prompt('Copy this Bookmarklet URL:', url);
+            }
+        }
+
+        async function copyGooglePortalConsoleScript() {
+            const jsCode = buildGooglePortalSyncCode(window._googlePortalSyncToken || '');
+            const btn = document.getElementById('google-sync-copy-js-btn');
+            try {
+                await navigator.clipboard.writeText(jsCode);
+                if (btn) {
+                    const prev = btn.innerText;
+                    btn.innerText = 'Copied!';
+                    setTimeout(() => { btn.innerText = prev; }, 2000);
+                }
+            } catch (e) {
+                window.prompt('Copy & paste into Chrome Console on sp.srmist.edu.in:', jsCode);
+            }
+        }
+
+        async function submitManualPortalJson() {
+            const ta = document.getElementById('google-sync-manual-json');
+            const statusEl = document.getElementById('google-sync-status-text');
+            if (!ta || !ta.value.trim()) return;
+            try {
+                const payload = JSON.parse(ta.value.trim());
+                if (window._googlePortalSyncToken && !payload.sync_token) payload.sync_token = window._googlePortalSyncToken;
+                const res = await fetch(`${BACKEND_URL}/api/portal_import`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const out = await res.json();
+                if (!out.success) {
+                    if (statusEl) statusEl.innerText = out.error || 'Could not parse pasted JSON.';
+                    return;
+                }
+                if (out.pickup_code) {
+                    const pRes = await fetch(`${BACKEND_URL}/api/portal_import_pickup/${encodeURIComponent(out.pickup_code)}`);
+                    const pData = await pRes.json();
+                    if (pData.success) {
+                        const originMode = window._googlePortalSyncOrigin || 'login';
+                        applyPortalSyncResult(pData, {
+                            netId: pData.net_id,
+                            loginMode: 'portal2026',
+                            clearOtherUser: originMode === 'login',
+                            fromLogin: originMode === 'login',
+                            transitionDelayMs: 400
+                        });
+                        closeGooglePortalSyncModal();
+                        if (originMode === 'portal') closePortalSyncModal();
+                    }
+                }
+            } catch (e) {
+                if (statusEl) statusEl.innerText = 'Invalid JSON pasted. Please check and try again.';
+            }
+        }
+
+        function toggleLegacyPortalInputs(forceShow) {
+            const wrap = document.getElementById('login-legacy-creds-wrap');
+            const btn = document.getElementById('login-legacy-toggle-btn');
+            if (!wrap) return;
+            const show = forceShow !== undefined ? forceShow : (wrap.style.display === 'none');
+            wrap.style.display = show ? 'flex' : 'none';
+            if (btn) btn.innerText = show ? 'Hide NetID & Password' : 'Or use NetID & Password';
+        }
+
         function setLoginRegulationMode(mode) {
             const isPortal = mode === 'portal2026';
             window.currentLoginMode = isPortal ? 'portal2026' : 'academia';
@@ -18098,11 +18326,17 @@ function checkAndShowHolidayBanner(viewId) {
             const pwdInp = document.getElementById('srm-pwd');
             const forgot = document.getElementById('login-forgot-link');
             const switchBtn = document.getElementById('login-mode-switch-btn');
+            const googleWrap = document.getElementById('login-google-portal-wrap');
+            const legacyWrap = document.getElementById('login-legacy-creds-wrap');
 
-            if (sub) sub.innerText = isPortal ? 'New Regulation (2026+) · SRM Student Portal' : 'Use Academia credentials';
+            if (sub) sub.innerText = isPortal ? 'New Regulation (2026+) · SRM Google Portal' : 'Use Academia credentials';
             if (regInp) regInp.placeholder = isPortal ? 'NetID (e.g. bl9209)' : 'NetID (e.g. bl9209) or Email';
             if (pwdInp) pwdInp.placeholder = isPortal ? 'Student Portal Password' : 'Academia Password';
             if (forgot) forgot.href = isPortal ? 'https://ssp.srmist.edu.in/resetpassword/' : 'https://academia.srmist.edu.in/';
+            if (googleWrap) googleWrap.style.display = isPortal ? 'flex' : 'none';
+            if (legacyWrap) legacyWrap.style.display = isPortal ? 'none' : 'flex';
+            const legacyBtn = document.getElementById('login-legacy-toggle-btn');
+            if (legacyBtn) legacyBtn.innerText = 'Or use NetID & Password';
             if (switchBtn) {
                 switchBtn.classList.toggle('is-portal', isPortal);
                 switchBtn.innerHTML = isPortal
@@ -18135,6 +18369,30 @@ function checkAndShowHolidayBanner(viewId) {
             try {
                 if (localStorage.getItem('loginMode') === 'portal2026') {
                     setLoginRegulationMode('portal2026');
+                }
+            } catch (e) {}
+
+            // Handle standalone ?portal_pickup= redirect from saved Google Portal Sync bookmarklet
+            try {
+                const params = new URLSearchParams(window.location.search);
+                const pickup = params.get('portal_pickup');
+                if (pickup) {
+                    params.delete('portal_pickup');
+                    const cleanUrl = window.location.pathname + (params.toString() ? '?' + params.toString() : '') + window.location.hash;
+                    history.replaceState(null, '', cleanUrl);
+                    fetch(`${BACKEND_URL}/api/portal_import_pickup/${encodeURIComponent(pickup)}`)
+                        .then(r => r.json())
+                        .then(pData => {
+                            if (pData && pData.success) {
+                                applyPortalSyncResult(pData, {
+                                    netId: pData.net_id,
+                                    loginMode: 'portal2026',
+                                    clearOtherUser: true,
+                                    fromLogin: true,
+                                    transitionDelayMs: 150
+                                });
+                            }
+                        }).catch(() => {});
                 }
             } catch (e) {}
 

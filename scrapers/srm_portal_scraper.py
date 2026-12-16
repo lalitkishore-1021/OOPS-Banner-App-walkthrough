@@ -426,6 +426,24 @@ class SRMPortalSession:
         url_lower = str(resp.url).lower()
         body_lower = body.lower()
 
+        if (
+            "accounts.google.com/gsi" in body_lower
+            or "g_id_onload" in body_lower
+            or "/srmiststudentportal/slogin" in body_lower
+        ):
+            return {
+                "ok": False,
+                "reason": "google_sso_required",
+                "message": "SRM Student Portal now requires signing in with your official @srmist.edu.in Google account.",
+            }
+
+        if resp.status_code >= 400:
+            return {
+                "ok": False,
+                "reason": "portal_http_forbidden",
+                "message": f"SRM Student Portal rejected password login (HTTP {resp.status_code}) — official Google Sign-In required.",
+            }
+
         # Fail fast if LOGIN_SERVLET explicitly rejected us (avoid 2 wasted GETs on HRD_URL and ATT_URL)
         if (
             self.last_alert
@@ -456,6 +474,17 @@ class SRMPortalSession:
 
     @staticmethod
     def _classify_failure(body: str) -> Dict[str, Any]:
+        body_lower = (body or "").lower()
+        if (
+            "accounts.google.com/gsi" in body_lower
+            or "g_id_onload" in body_lower
+            or "/srmiststudentportal/slogin" in body_lower
+        ):
+            return {
+                "ok": False,
+                "reason": "google_sso_required",
+                "message": "SRM Student Portal now requires signing in with your official @srmist.edu.in Google account.",
+            }
         soup = BeautifulSoup(body, "html.parser")
         alert_el = soup.find(class_=lambda c: c and ("alert" in c or "error" in c))
         if alert_el:
@@ -803,7 +832,8 @@ def _parse_portal_attendance(html_content: Optional[str], courses_list: List[Dic
     return att_list
 
 
-def _prefetch_portal_mark_subjects(portal: SRMPortalSession, marks_html: Optional[str]) -> List[Dict[str, Any]]:
+def _extract_portal_mark_subjects(marks_html: Optional[str]) -> List[Dict[str, Any]]:
+    """Extract raw subject rows and funViewComponentWiseMarks metadata from marks HTML."""
     if not marks_html:
         return []
 
@@ -850,34 +880,46 @@ def _prefetch_portal_mark_subjects(portal: SRMPortalSession, marks_html: Optiona
             "subject_id": subject_id,
             "status": status,
         })
+    return raw_subjects
+
+
+def _parse_inner_marks_html(inner_html: Optional[str]) -> List[Dict[str, Any]]:
+    """Parse component-wise test marks from studentInternalMarkDetailsInner.jsp HTML."""
+    if not inner_html:
+        return []
+    inner_soup = BeautifulSoup(inner_html, "html.parser")
+    tests = []
+    for tr in inner_soup.find_all("tr"):
+        tds = tr.find_all("td")
+        if len(tds) >= 3:
+            comp_name = tds[1].get_text(" ", strip=True)
+            mark_str = tds[2].get_text(strip=True)
+            if "/" in mark_str:
+                p = mark_str.split("/", 1)
+                try:
+                    g_v = float(p[0].strip())
+                    m_v = float(p[1].strip())
+                    tests.append({
+                        "test_name": comp_name,
+                        "max": m_v,
+                        "obtained": g_v,
+                    })
+                except ValueError:
+                    pass
+    return tests
+
+
+def _prefetch_portal_mark_subjects(portal: SRMPortalSession, marks_html: Optional[str]) -> List[Dict[str, Any]]:
+    raw_subjects = _extract_portal_mark_subjects(marks_html)
+    if not raw_subjects:
+        return []
 
     def fetch_inner(subj):
         sid = subj.get("subject_id")
         if not sid:
             return []
         inner_html = portal.get_inner_marks_html(sid, subj.get("status", "2"))
-        if not inner_html:
-            return []
-        inner_soup = BeautifulSoup(inner_html, "html.parser")
-        tests = []
-        for tr in inner_soup.find_all("tr"):
-            tds = tr.find_all("td")
-            if len(tds) >= 3:
-                comp_name = tds[1].get_text(" ", strip=True)
-                mark_str = tds[2].get_text(strip=True)
-                if "/" in mark_str:
-                    p = mark_str.split("/", 1)
-                    try:
-                        g_v = float(p[0].strip())
-                        m_v = float(p[1].strip())
-                        tests.append({
-                            "test_name": comp_name,
-                            "max": m_v,
-                            "obtained": g_v,
-                        })
-                    except ValueError:
-                        pass
-        return tests
+        return _parse_inner_marks_html(inner_html)
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=10) as ex:
         futures = {ex.submit(fetch_inner, s): s for s in raw_subjects}
@@ -889,6 +931,80 @@ def _prefetch_portal_mark_subjects(portal: SRMPortalSession, marks_html: Optiona
                 s["tests"] = []
 
     return raw_subjects
+
+
+def parse_portal_html_bundle(
+    att_html: Optional[str] = None,
+    marks_html: Optional[str] = None,
+    inner_marks_map: Optional[Dict[str, str]] = None,
+    tt_html: Optional[str] = None,
+    prof_html: Optional[str] = None,
+    netid: str = "",
+    courses_list: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    """Parse pre-fetched Student Portal JSP HTML pages (e.g. from a browser Google SSO session)."""
+    html_blob = "\n".join(x for x in (att_html, marks_html, tt_html, prof_html) if x).lower()
+    if not html_blob.strip():
+        return {"success": False, "error": "No Student Portal HTML data received.", "reason": "empty_payload"}
+
+    if "g_id_onload" in html_blob or "accounts.google.com/gsi" in html_blob or "/srmiststudentportal/slogin" in html_blob:
+        if "<tr" not in (att_html or "").lower():
+            return {
+                "success": False,
+                "error": "Your SRM Student Portal session is not signed in yet. Please sign in with your @srmist.edu.in Google account first.",
+                "reason": "not_signed_in",
+            }
+
+    clean_netid = (netid or "").strip().split("@")[0].strip().lower()
+    if not clean_netid and prof_html:
+        m_email = re.search(r"([a-z]{1,4}\d{3,6})@srmist\.edu\.in", prof_html, flags=re.I)
+        if m_email:
+            clean_netid = m_email.group(1).lower()
+    if not clean_netid:
+        for h in (prof_html, att_html, tt_html):
+            if not h:
+                continue
+            m_nid = re.search(r"\b([a-z]{2}\d{4})\b", h, flags=re.I)
+            if m_nid:
+                clean_netid = m_nid.group(1).lower()
+                break
+
+    timetable, parsed_courses = _parse_portal_timetable_and_courses(tt_html)
+    courses_to_use = parsed_courses or (courses_list or [])
+    att_list = _parse_portal_attendance(att_html, courses_to_use)
+
+    raw_subjects = _extract_portal_mark_subjects(marks_html)
+    inner_map = inner_marks_map or {}
+    for subj in raw_subjects:
+        sid = subj.get("subject_id")
+        if sid and sid in inner_map:
+            subj["tests"] = _parse_inner_marks_html(inner_map.get(sid))
+        else:
+            subj["tests"] = []
+    marks_list = _build_portal_marks(raw_subjects, courses_to_use)
+    profile = _parse_portal_profile(prof_html, clean_netid or "student")
+    if clean_netid and not profile.get("net_id"):
+        profile["net_id"] = clean_netid
+
+    if not att_list and not marks_list and not parsed_courses and not profile.get("name"):
+        return {
+            "success": False,
+            "error": "Could not extract Attendance or Marks tables. Make sure you are signed into sp.srmist.edu.in first.",
+            "reason": "no_portal_tables",
+        }
+
+    return {
+        "success": True,
+        "data": att_list,
+        "attendance": att_list,
+        "marks": marks_list,
+        "timetable": timetable,
+        "courses": courses_to_use,
+        "profile": profile,
+        "net_id": clean_netid or (profile.get("net_id") or "").lower(),
+        "is_mock_attendance": False,
+        "source": "srm_portal_google_sso",
+    }
 
 
 def _build_portal_marks(raw_subjects: List[Dict[str, Any]], courses_list: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -1049,6 +1165,9 @@ def fetch_portal_data(username: str, password: str, courses_list: Optional[List[
             if reason in ("account_locked", "invalid_credentials_fatal"):
                 print(f"[{netid}] [PORTAL] Auth stopped ({reason}): {msg}", flush=True)
                 return {"success": False, "error": msg, "reason": "invalid_credentials", "attempts": attempts_history}
+            if reason in ("google_sso_required", "portal_http_forbidden"):
+                print(f"[{netid}] [PORTAL] Auth stopped ({reason}): {msg}", flush=True)
+                return {"success": False, "error": msg, "reason": "google_sso_required", "attempts": attempts_history}
             time.sleep(0.2)
         except Exception as e:
             print(f"[{netid}] [PORTAL] Attempt {attempt} error: {e}", flush=True)

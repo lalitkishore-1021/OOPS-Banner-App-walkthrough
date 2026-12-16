@@ -1,5 +1,5 @@
 // Change this version number every time you want to force phones to update!
-const CACHE_NAME = 'srm-hub-v148-music-india-hotfix';
+const CACHE_NAME = 'srm-hub-v149-google-portal-sync';
 
 const ASSETS_TO_CACHE = [
     '/',
