@@ -5388,12 +5388,20 @@ def admin_portal_diag():
     test_pwd = request.args.get('pwd') or (body_json or {}).get('pwd')
     skip_direct = request.args.get('skip_direct') == '1' or bool((body_json or {}).get('skip_direct'))
     if test_netid and test_pwd:
+        from scrapers import cw_scraper
         try:
-            from scrapers import cw_scraper
             t_cw0 = time.time()
             cw_sess = cw_scraper._create_session()
             cw_hdrs = dict(cw_scraper.CW_HEADERS)
             cw_hdrs['X-Net-ID'] = test_netid.strip().upper()
+            diag["cw_relay_configured"] = bool(os.environ.get('CW_RELAY_URL'))
+            diag["portal_proxy_configured"] = bool(cw_scraper._get_configured_proxies())
+            diag["portal_proxy_count"] = len(cw_scraper._get_configured_proxies())
+            if diag["portal_proxy_configured"]:
+                try:
+                    diag["proxy_egress_ip"] = cw_sess.get('https://api.ipify.org', timeout=6).text.strip()
+                except Exception as pe:
+                    diag["proxy_egress_err"] = cw_scraper._redact_proxy_creds(pe)
             sp_r = cw_sess.post(
                 'https://api.campusweb.in/api/student-portal/login',
                 headers=cw_hdrs,
@@ -5403,10 +5411,8 @@ def admin_portal_diag():
             diag["cw_direct_time"] = round(time.time() - t_cw0, 3)
             diag["cw_direct_status"] = sp_r.status_code
             diag["cw_direct_body_preview"] = (sp_r.text or "")[:300]
-            diag["cw_relay_configured"] = bool(os.environ.get('CW_RELAY_URL'))
-            diag["portal_proxy_configured"] = bool(os.environ.get('PORTAL_PROXY') or os.environ.get('CW_PROXY'))
         except Exception as cwe:
-            diag["cw_direct_exception"] = str(cwe)
+            diag["cw_direct_exception"] = cw_scraper._redact_proxy_creds(cwe)
 
     # 3c. Test Direct SRM Portal Scraper if credentials provided (skip if skip_direct=1)
     if test_netid and test_pwd and not skip_direct:

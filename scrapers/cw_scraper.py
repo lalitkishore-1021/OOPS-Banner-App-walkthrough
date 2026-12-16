@@ -34,7 +34,46 @@ CW_HEADERS = {
 }
 
 
-def _create_session():
+import urllib.parse
+
+
+def _redact_proxy_creds(text: str) -> str:
+    """Mask embedded proxy credentials before logging or returning diagnostics."""
+    return re.sub(r'://[^/\s@]+@', '://***:***@', str(text or ''))
+
+
+def _normalize_proxy_url(raw: str) -> str:
+    """Normalize common proxy formats (URL, host:port, host:port:user:pass) into a requests proxy URL."""
+    val = (raw or '').strip()
+    if not val:
+        return ''
+    if '://' in val:
+        return val
+    parts = val.split(':')
+    if len(parts) == 2 and parts[1].isdigit():
+        return f"http://{parts[0].strip()}:{parts[1].strip()}"
+    if len(parts) == 4 and parts[1].isdigit():
+        host, port, user, pwd = (p.strip() for p in parts)
+        u_enc = urllib.parse.quote(user, safe='')
+        p_enc = urllib.parse.quote(pwd, safe='')
+        return f"http://{u_enc}:{p_enc}@{host}:{port}"
+    return f"http://{val}"
+
+
+def _get_configured_proxies():
+    """Return normalized proxy list from PORTAL_PROXY / CW_PROXY env vars."""
+    raw = (os.environ.get('PORTAL_PROXY') or os.environ.get('CW_PROXY') or '').strip()
+    if not raw:
+        return []
+    out = []
+    for item in re.split(r'[,\r\n]+', raw):
+        norm = _normalize_proxy_url(item)
+        if norm and norm not in out:
+            out.append(norm)
+    return out
+
+
+def _create_session(proxy_url: str = None):
     """
     Creates a resilient HTTP session with browser headers, optional proxy, and IPv4 enforcement.
     Uses cloudscraper to bypass Cloudflare anti-bot checks on datacenter IPs.
@@ -50,9 +89,9 @@ def _create_session():
         )
     except Exception:
         s = requests.Session()
-    proxy_url = (os.environ.get('PORTAL_PROXY') or os.environ.get('CW_PROXY') or '').strip()
-    if proxy_url:
-        s.proxies.update({'http': proxy_url, 'https': proxy_url})
+    resolved_proxy = _normalize_proxy_url(proxy_url) if proxy_url is not None else (_get_configured_proxies()[0] if _get_configured_proxies() else '')
+    if resolved_proxy:
+        s.proxies.update({'http': resolved_proxy, 'https': resolved_proxy})
     s.headers.update(CW_HEADERS)
     return s
 
@@ -100,7 +139,8 @@ def scrape_campusweb(netid: str, portal_pwd: str = "", acad_pwd: str = None):
         except Exception as re_err:
             print(f"[{clean_id}] CampusWeb relay notice: {re_err}")
 
-    session = _create_session()
+    proxy_candidates = _get_configured_proxies() or [None]
+    session = _create_session(proxy_candidates[0])
     has_auth = False
     working_portal_pwd = None
     active_id = clean_id
@@ -110,87 +150,94 @@ def scrape_campusweb(netid: str, portal_pwd: str = "", acad_pwd: str = None):
     portal_block_status = None
     acad_explicit_reject = False
 
-    for cid in cand_ids:
-        headers['X-Net-ID'] = cid.upper()
+    for proxy_idx, proxy_url in enumerate(proxy_candidates):
+        if proxy_idx > 0:
+            session = _create_session(proxy_url)
 
-        # Step 1: Direct Student Portal authentication (candidates)
-        cand_portal_pwds = []
-        if portal_pwd:
-            cand_portal_pwds.append(portal_pwd)
-        if acad_pwd and acad_pwd not in cand_portal_pwds:
-            cand_portal_pwds.append(acad_pwd)
+        for cid in cand_ids:
+            headers['X-Net-ID'] = cid.upper()
 
-        for cand_pwd in cand_portal_pwds:
-            try:
-                sp_res = session.post(
-                    'https://api.campusweb.in/api/student-portal/login',
-                    headers=headers,
-                    json={'net_id': cid, 'password': cand_pwd},
-                    timeout=15,
-                )
-                resp_snippet = (sp_res.text or "").strip()[:150]
-                print(f"[{cid}] CampusWeb direct Student Portal login attempt: status={sp_res.status_code}, resp={resp_snippet}")
-                if sp_res.status_code == 200:
-                    sp_data = sp_res.json()
-                    if sp_data.get('status') == 'success' and sp_data.get('session_token'):
-                        headers['X-Session-Token'] = sp_data['session_token']
-                        headers['X-CSRF-Token'] = 'sp_session=http_only'
-                        has_auth = True
-                        working_portal_pwd = cand_pwd
-                        active_id = cid
-                        print(f"[{cid}] CampusWeb direct Student Portal login succeeded!")
-                        break
-                elif sp_res.status_code == 401:
-                    portal_explicit_reject = True
-                elif sp_res.status_code in (403, 429) or sp_res.status_code >= 500:
-                    portal_blocked = True
-                    portal_block_status = sp_res.status_code
-            except Exception as e:
-                print(f"[{cid}] CampusWeb direct portal login notice: {e}")
+            # Step 1: Direct Student Portal authentication (candidates)
+            cand_portal_pwds = []
+            if portal_pwd:
+                cand_portal_pwds.append(portal_pwd)
+            if acad_pwd and acad_pwd not in cand_portal_pwds:
+                cand_portal_pwds.append(acad_pwd)
 
-        if has_auth:
-            break
-
-        # Step 2: Academia authentication via /api/auth/login (only test actual acad_pwd, or portal_pwd if not blocked)
-        cand_acad_pwds = []
-        if acad_pwd:
-            cand_acad_pwds.append(acad_pwd)
-        if portal_pwd and portal_pwd not in cand_acad_pwds and not portal_blocked:
-            cand_acad_pwds.append(portal_pwd)
-
-        if (not has_auth or not working_portal_pwd) and cand_acad_pwds:
-            for cand_pwd in cand_acad_pwds:
+            for cand_pwd in cand_portal_pwds:
                 try:
-                    auth_res = session.post(
-                        'https://api.campusweb.in/api/auth/login',
+                    sp_res = session.post(
+                        'https://api.campusweb.in/api/student-portal/login',
                         headers=headers,
-                        json={'username': f'{cid}@srmist.edu.in', 'password': cand_pwd},
+                        json={'net_id': cid, 'password': cand_pwd},
                         timeout=15,
                     )
-                    resp_snippet = (auth_res.text or "").strip()[:150]
-                    print(f"[{cid}] CampusWeb Academia auth attempt: status={auth_res.status_code}, resp={resp_snippet}")
-                    if auth_res.status_code == 200:
-                        auth_data = auth_res.json()
-                        if auth_data.get('Status') == 'success':
-                            session_token = auth_data.get('sessionToken')
-                            cookies_str = auth_data.get('Cookies')
-                            if cookies_str:
-                                headers['X-CSRF-Token'] = cookies_str
-                            if session_token:
-                                headers['X-Session-Token'] = session_token
+                    resp_snippet = (sp_res.text or "").strip()[:150]
+                    print(f"[{cid}] CampusWeb direct Student Portal login attempt: status={sp_res.status_code}, resp={resp_snippet}")
+                    if sp_res.status_code == 200:
+                        sp_data = sp_res.json()
+                        if sp_data.get('status') == 'success' and sp_data.get('session_token'):
+                            headers['X-Session-Token'] = sp_data['session_token']
+                            headers['X-CSRF-Token'] = 'sp_session=http_only'
                             has_auth = True
+                            working_portal_pwd = cand_pwd
                             active_id = cid
-                            print(f"[{cid}] CampusWeb Academia auth succeeded!")
+                            print(f"[{cid}] CampusWeb direct Student Portal login succeeded!")
                             break
-                    elif auth_res.status_code == 401 and acad_pwd and cand_pwd == acad_pwd:
-                        acad_explicit_reject = True
-                    elif auth_res.status_code in (403, 429) or auth_res.status_code >= 500:
+                    elif sp_res.status_code == 401:
+                        portal_explicit_reject = True
+                    elif sp_res.status_code in (403, 429) or sp_res.status_code >= 500:
                         portal_blocked = True
-                        portal_block_status = portal_block_status or auth_res.status_code
-                except Exception as ae:
-                    print(f"[{cid}] CampusWeb Academia auth notice: {ae}")
+                        portal_block_status = sp_res.status_code
+                except Exception as e:
+                    print(f"[{cid}] CampusWeb direct portal login notice: {_redact_proxy_creds(e)}")
 
-        if has_auth:
+            if has_auth or portal_explicit_reject:
+                break
+
+            # Step 2: Academia authentication via /api/auth/login (only test actual acad_pwd, or portal_pwd if not blocked)
+            cand_acad_pwds = []
+            if acad_pwd:
+                cand_acad_pwds.append(acad_pwd)
+            if portal_pwd and portal_pwd not in cand_acad_pwds and not portal_blocked:
+                cand_acad_pwds.append(portal_pwd)
+
+            if (not has_auth or not working_portal_pwd) and cand_acad_pwds:
+                for cand_pwd in cand_acad_pwds:
+                    try:
+                        auth_res = session.post(
+                            'https://api.campusweb.in/api/auth/login',
+                            headers=headers,
+                            json={'username': f'{cid}@srmist.edu.in', 'password': cand_pwd},
+                            timeout=15,
+                        )
+                        resp_snippet = (auth_res.text or "").strip()[:150]
+                        print(f"[{cid}] CampusWeb Academia auth attempt: status={auth_res.status_code}, resp={resp_snippet}")
+                        if auth_res.status_code == 200:
+                            auth_data = auth_res.json()
+                            if auth_data.get('Status') == 'success':
+                                session_token = auth_data.get('sessionToken')
+                                cookies_str = auth_data.get('Cookies')
+                                if cookies_str:
+                                    headers['X-CSRF-Token'] = cookies_str
+                                if session_token:
+                                    headers['X-Session-Token'] = session_token
+                                has_auth = True
+                                active_id = cid
+                                print(f"[{cid}] CampusWeb Academia auth succeeded!")
+                                break
+                        elif auth_res.status_code == 401 and acad_pwd and cand_pwd == acad_pwd:
+                            acad_explicit_reject = True
+                        elif auth_res.status_code in (403, 429) or auth_res.status_code >= 500:
+                            portal_blocked = True
+                            portal_block_status = portal_block_status or auth_res.status_code
+                    except Exception as ae:
+                        print(f"[{cid}] CampusWeb Academia auth notice: {_redact_proxy_creds(ae)}")
+
+            if has_auth or portal_explicit_reject:
+                break
+
+        if has_auth or portal_explicit_reject:
             break
 
     if not has_auth:
@@ -203,13 +250,13 @@ def scrape_campusweb(netid: str, portal_pwd: str = "", acad_pwd: str = None):
         if portal_blocked:
             return {
                 'success': False,
-                'error': f'SRM Student Portal uses Google Sign-In, and cloud fallback was blocked (HTTP {portal_block_status or 403}). Use SRM Google Portal Sync instead.',
+                'error': f'Student Portal cloud login was blocked from this US server IP (HTTP {portal_block_status or 403}). Configure PORTAL_PROXY or CW_RELAY_URL with an Indian IP on the server, or use Academia login.',
                 'reason': 'cw_client_blocked',
                 'status_code': portal_block_status or 403,
             }
         return {
             'success': False,
-            'error': 'Student Portal password sync is unavailable because SRM moved to Google Sign-In. Use SRM Google Portal Sync instead.',
+            'error': 'Student Portal login is unreachable via proxy/cloud. Check PORTAL_PROXY on the server or try Academia login.',
             'reason': 'cw_unavailable'
         }
 
