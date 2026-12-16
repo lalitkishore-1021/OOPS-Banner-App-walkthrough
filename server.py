@@ -5149,7 +5149,7 @@ def like_spotted(post_id):
 
 @app.route('/ping')
 def ping():
-    return jsonify({"status": "ok", "version": "v132-shubh-render-sync", "commit": "v132"})
+    return jsonify({"status": "ok", "version": "v133-portal-diag-dev", "commit": "v133"})
 
 
 @app.route('/api/admin/portal_diag', methods=['GET', 'POST'])
@@ -5212,10 +5212,46 @@ def admin_portal_diag():
     except Exception as e:
         diag["load_captcha_error"] = str(e)
 
-    # 3b. Test Direct SRM Portal Scraper if credentials provided
+    # 3b. Test CampusWeb API directly from this server IP (to diagnose Render egress / headers / response)
     test_netid = request.args.get('netid') or (body_json or {}).get('netid')
     test_pwd = request.args.get('pwd') or (body_json or {}).get('pwd')
+    skip_direct = request.args.get('skip_direct') == '1' or bool((body_json or {}).get('skip_direct'))
     if test_netid and test_pwd:
+        try:
+            from scrapers import cw_scraper
+            import requests as _req
+            try:
+                diag["server_egress_ip"] = _req.get("https://api.ipify.org", timeout=4).text.strip()
+            except Exception as ie:
+                diag["server_egress_ip_err"] = str(ie)
+            t_cw0 = time.time()
+            cw_sess = cw_scraper._create_session()
+            cw_hdrs = dict(cw_scraper.CW_HEADERS)
+            cw_hdrs['X-Net-ID'] = test_netid.strip().upper()
+            sp_r = cw_sess.post(
+                'https://api.campusweb.in/api/student-portal/login',
+                headers=cw_hdrs,
+                json={'net_id': test_netid.strip().lower(), 'password': test_pwd.strip()},
+                timeout=15,
+            )
+            diag["cw_direct_time"] = round(time.time() - t_cw0, 3)
+            diag["cw_direct_status"] = sp_r.status_code
+            diag["cw_direct_headers"] = {k: v for k, v in sp_r.headers.items() if k.lower() in ('server', 'cf-ray', 'content-type', 'x-ratelimit-remaining')}
+            diag["cw_direct_body_preview"] = (sp_r.text or "")[:600]
+            # Also test plain requests vs cloudscraper
+            r_plain = _req.post(
+                'https://api.campusweb.in/api/student-portal/login',
+                headers=cw_hdrs,
+                json={'net_id': test_netid.strip().lower(), 'password': test_pwd.strip()},
+                timeout=15,
+            )
+            diag["cw_plain_req_status"] = r_plain.status_code
+            diag["cw_plain_req_body"] = (r_plain.text or "")[:400]
+        except Exception as cwe:
+            diag["cw_direct_exception"] = str(cwe)
+
+    # 3c. Test Direct SRM Portal Scraper if credentials provided (skip if skip_direct=1)
+    if test_netid and test_pwd and not skip_direct:
         try:
             t_fetch0 = time.time()
             direct_data = srm_portal_scraper.fetch_portal_data(test_netid, test_pwd, client_ip=req_ip)
@@ -5231,7 +5267,7 @@ def admin_portal_diag():
 
     # 4. Optional single attempt test to capture exact HTTP exchange
     manual_captcha = request.args.get('captcha') or (body_json or {}).get('captcha')
-    if test_netid and test_pwd and sess and sess.captcha_bytes:
+    if test_netid and test_pwd and not skip_direct and sess and sess.captcha_bytes:
         try:
             from bs4 import BeautifulSoup
             solved = manual_captcha or diag.get("solved_captcha") or "123456"
