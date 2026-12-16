@@ -1,5 +1,5 @@
 // Change this version number every time you want to force phones to update!
-const CACHE_NAME = 'srm-hub-v150-simple-portal-login';
+const CACHE_NAME = 'srm-hub-v151-auto-video-row-click';
 
 const ASSETS_TO_CACHE = [
     '/',
