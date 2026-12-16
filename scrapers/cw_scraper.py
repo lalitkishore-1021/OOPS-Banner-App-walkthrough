@@ -120,6 +120,8 @@ def scrape_campusweb(netid: str, portal_pwd: str = "", acad_pwd: str = None):
         cand_ids.insert(0, clean_id[0] + 'l' + clean_id[2:])
 
     relay_url = (os.environ.get('CW_RELAY_URL') or '').strip()
+    if relay_url and not relay_url.rstrip('/').endswith('/api/cw') and '.vercel.app' in relay_url:
+        relay_url = relay_url.rstrip('/') + '/api/cw'
     if relay_url:
         try:
             relay_headers = {'Content-Type': 'application/json'}
@@ -130,7 +132,7 @@ def scrape_campusweb(netid: str, portal_pwd: str = "", acad_pwd: str = None):
                 relay_url,
                 headers=relay_headers,
                 json={'net_id': cand_ids[0], 'password': portal_pwd, 'acad_pwd': acad_pwd},
-                timeout=22,
+                timeout=(4, 8),
             )
             if relay_resp.status_code == 200:
                 relay_data = relay_resp.json()
@@ -144,8 +146,22 @@ def scrape_campusweb(netid: str, portal_pwd: str = "", acad_pwd: str = None):
                     return relay_data
                 if relay_data.get('reason') == 'cw_client_blocked':
                     print(f"[{clean_id}] CampusWeb relay blocked at region={relay_data.get('region')}: status={relay_data.get('status_code')}")
+            else:
+                print(f"[{clean_id}] CampusWeb relay returned HTTP {relay_resp.status_code}: {(relay_resp.text or '')[:150]}")
+                if not _get_configured_proxies():
+                    return {
+                        'success': False,
+                        'error': f'Student Portal relay error (HTTP {relay_resp.status_code}). Check CW_RELAY_URL and CW_RELAY_SECRET on Render.',
+                        'reason': 'cw_relay_error',
+                    }
         except Exception as re_err:
-            print(f"[{clean_id}] CampusWeb relay notice: {re_err}")
+            print(f"[{clean_id}] CampusWeb relay notice: {_redact_proxy_creds(re_err)}")
+            if not _get_configured_proxies():
+                return {
+                    'success': False,
+                    'error': 'Student Portal relay timed out or unreachable. Check CW_RELAY_URL on Render.',
+                    'reason': 'cw_relay_error',
+                }
 
     proxy_candidates = _get_configured_proxies() or [None]
     session = _create_session(proxy_candidates[0])
@@ -178,7 +194,7 @@ def scrape_campusweb(netid: str, portal_pwd: str = "", acad_pwd: str = None):
                         'https://api.campusweb.in/api/student-portal/login',
                         headers=headers,
                         json={'net_id': cid, 'password': cand_pwd},
-                        timeout=15,
+                        timeout=(4, 6),
                     )
                     resp_snippet = (sp_res.text or "").strip()[:150]
                     print(f"[{cid}] CampusWeb direct Student Portal login attempt: status={sp_res.status_code}, resp={resp_snippet}")
@@ -197,10 +213,11 @@ def scrape_campusweb(netid: str, portal_pwd: str = "", acad_pwd: str = None):
                     elif sp_res.status_code in (403, 429) or sp_res.status_code >= 500:
                         portal_blocked = True
                         portal_block_status = sp_res.status_code
+                        break
                 except Exception as e:
                     print(f"[{cid}] CampusWeb direct portal login notice: {_redact_proxy_creds(e)}")
 
-            if has_auth or portal_explicit_reject:
+            if has_auth or portal_explicit_reject or portal_blocked:
                 break
 
             # Step 2: Academia authentication via /api/auth/login (only test actual acad_pwd, or portal_pwd if not blocked)
