@@ -800,8 +800,8 @@ def get_portal_data_with_fallback(net_id, portal_pwd, *args, **kwargs):
     except Exception as cwe:
         print(f"[{clean_id}] CampusWeb portal scrape exception: {cwe}", flush=True)
 
-    # 2. Fallback: Direct sp.srmist.edu.in scraper (only if CampusWeb didn't succeed and didn't reject credentials)
-    if not (p_res and p_res.get('success')) and (p_res or {}).get('reason') != 'invalid_credentials':
+    # 2. Fallback: Direct sp.srmist.edu.in scraper only if CampusWeb crashed without returning a structured response
+    if not (p_res and p_res.get('success')) and (p_res or {}).get('reason') not in ('invalid_credentials', 'cw_client_blocked', 'cw_relay_error', 'cw_unavailable'):
         try:
             from scrapers import srm_portal_scraper
             print(f"[{clean_id}] Falling back to direct sp.srmist.edu.in scraper...", flush=True)
@@ -890,10 +890,12 @@ def get_portal_data_with_fallback(net_id, portal_pwd, *args, **kwargs):
     err = (p_res or {}).get('error', 'SRM Portal authentication failed.')
     reason = (p_res or {}).get('reason', '')
     if reason in ('invalid_credentials', 'invalid_credentials_fatal') or (
-        reason not in ('google_sso_required', 'portal_http_forbidden', 'cw_client_blocked', 'cw_unavailable')
+        reason not in ('google_sso_required', 'portal_http_forbidden', 'cw_client_blocked', 'cw_unavailable', 'cw_relay_error')
         and any(w in err.lower() for w in ['wrong password', 'user id or password entered is invalid'])
     ):
         err = 'Invalid SRM Student Portal Password. Student Portal (sp.srmist.edu.in) uses a separate password from Academia (default is your Date of Birth in DDMMYYYY format). You can reset it at https://ssp.srmist.edu.in/resetpassword/'
+    elif reason == 'cw_relay_error':
+        pass
     elif reason in ('google_sso_required', 'portal_http_forbidden', 'cw_client_blocked', 'cw_unavailable'):
         reason = 'cw_client_blocked'
         err = 'Student Portal cloud login was blocked from this US server IP (HTTP 403). Configure PORTAL_PROXY or CW_RELAY_URL with an Indian IP on the server, or use Academia login.'
@@ -993,8 +995,8 @@ def start_session():
 
             if future_portal:
                 try:
-                    # Dual-portal preserves original 14s timeout; 2026+ Portal-only gets full scrape time (65s)
-                    portal_timeout = 14 if future_ac else 65
+                    # Fast-fail timeout so Student Portal login/error completes well under 18s
+                    portal_timeout = 14 if future_ac else 18
                     portal_res = future_portal.result(timeout=portal_timeout)
                 except Exception as e:
                     print(f"[{reg_no}] SRM Portal wait: {e}", flush=True)
@@ -1028,7 +1030,7 @@ def start_session():
                 p_err = (portal_res or {}).get('error', '')
                 ac_err = (ac_res or {}).get('error', '')
                 p_reason = (portal_res or {}).get('reason', '')
-                is_google_sso = p_reason in ('google_sso_required', 'portal_http_forbidden', 'cw_client_blocked', 'cw_unavailable')
+                is_google_sso = p_reason in ('google_sso_required', 'portal_http_forbidden', 'cw_client_blocked', 'cw_unavailable', 'cw_relay_error')
                 print(f"[{net_id}] [AUTH FAIL] ac_err={ac_err!r} p_err={p_err!r} p_reason={p_reason!r}", flush=True)
                 is_auth_fail = (
                     bool((ac_res or {}).get('auth_failed'))
@@ -4622,42 +4624,66 @@ def get_video_match():
     # Search YouTube for official music video / lyrical canvas and check embeddability via oEmbed
     clean_q = re.sub(r'\(.*?\)|\[.*?\]', '', query).strip()
     search_url = f"https://www.youtube.com/results?search_query={urllib.parse.quote(clean_q + ' official music video')}"
+    unique_vids = []
     try:
         req = urllib.request.Request(search_url, headers={
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-            'Accept-Language': 'en-US,en;q=0.9'
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36',
+            'Accept-Language': 'en-IN,en;q=0.9'
         })
         with urllib.request.urlopen(req, timeout=5) as res:
-            html_text = res.read().decode('utf-8')
+            html_text = res.read().decode('utf-8', errors='replace')
             vids = re.findall(r'"videoId":"([a-zA-Z0-9_-]{11})"', html_text)
             if not vids:
                 vids = re.findall(r'/watch\?v=([a-zA-Z0-9_-]{11})', html_text)
             unique_vids = list(dict.fromkeys(vids))[:5]
-            if not unique_vids:
-                return jsonify({'success': False, 'error': 'No video found'})
+    except Exception:
+        unique_vids = []
 
-            embeddable = []
-            def _probe_oembed(cid):
-                try:
-                    oembed_url = f"https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v={cid}&format=json"
-                    with urllib.request.urlopen(urllib.request.Request(oembed_url, headers={'User-Agent': 'Mozilla/5.0'}), timeout=2.0) as o_res:
-                        if o_res.status == 200:
-                            return cid
-                except Exception:
-                    return None
+    if not unique_vids:
+        try:
+            ytm_payload = {
+                'context': {'client': {'clientName': 'WEB_REMIX', 'clientVersion': '1.20260401.01.00', 'gl': 'IN', 'hl': 'en'}},
+                'query': clean_q,
+                'params': 'EgWKAQIQAWoKEAkQChAFEAMQBA%3D%3D',
+            }
+            ytm_res = _BC_HTTP.post(
+                'https://music.youtube.com/youtubei/v1/search?prettyPrint=false',
+                json=ytm_payload,
+                headers={'Origin': 'https://music.youtube.com', 'Referer': 'https://music.youtube.com/'},
+                timeout=6,
+            )
+            if ytm_res.ok:
+                ytm_vids = re.findall(r'"videoId"\s*:\s*"([a-zA-Z0-9_-]{11})"', ytm_res.text)
+                unique_vids = list(dict.fromkeys(ytm_vids))[:5]
+        except Exception:
+            pass
+
+    if not unique_vids:
+        return jsonify({'success': False, 'error': 'No video found'})
+
+    try:
+        embeddable = []
+        def _probe_oembed(cid):
+            try:
+                oembed_url = f"https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v={cid}&format=json"
+                with urllib.request.urlopen(urllib.request.Request(oembed_url, headers={'User-Agent': 'Mozilla/5.0'}), timeout=2.0) as o_res:
+                    if o_res.status == 200:
+                        return cid
+            except Exception:
                 return None
+            return None
 
-            with concurrent.futures.ThreadPoolExecutor(max_workers=3) as oex:
-                futs = [oex.submit(_probe_oembed, c) for c in unique_vids[:3]]
-                for f in futs:
-                    res_id = f.result()
-                    if res_id:
-                        embeddable.append(res_id)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as oex:
+            futs = [oex.submit(_probe_oembed, c) for c in unique_vids[:3]]
+            for f in futs:
+                res_id = f.result()
+                if res_id:
+                    embeddable.append(res_id)
 
-            final_candidates = embeddable + [v for v in unique_vids if v not in embeddable]
-            vid = final_candidates[0]
-            _video_match_cache[cache_key] = {'timestamp': now, 'video_id': vid, 'candidates': final_candidates[:4]}
-            return jsonify({'success': True, 'video_id': vid, 'candidates': final_candidates[:4]})
+        final_candidates = embeddable + [v for v in unique_vids if v not in embeddable]
+        vid = final_candidates[0]
+        _video_match_cache[cache_key] = {'timestamp': now, 'video_id': vid, 'candidates': final_candidates[:4]}
+        return jsonify({'success': True, 'video_id': vid, 'candidates': final_candidates[:4]})
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)})
 
@@ -5397,24 +5423,44 @@ def admin_portal_diag():
     skip_direct = request.args.get('skip_direct') == '1' or bool((body_json or {}).get('skip_direct'))
     if test_netid and test_pwd:
         from scrapers import cw_scraper
+        relay_url = (os.environ.get('CW_RELAY_URL') or '').strip()
+        if relay_url and not relay_url.rstrip('/').endswith('/api/cw') and '.vercel.app' in relay_url:
+            relay_url = relay_url.rstrip('/') + '/api/cw'
+        diag["cw_relay_configured"] = bool(relay_url)
+        diag["portal_proxy_configured"] = bool(cw_scraper._get_configured_proxies())
+        diag["portal_proxy_count"] = len(cw_scraper._get_configured_proxies())
+        if relay_url:
+            try:
+                t_rel0 = time.time()
+                rel_hdrs = {'Content-Type': 'application/json'}
+                if os.environ.get('CW_RELAY_SECRET'):
+                    rel_hdrs['X-Relay-Secret'] = os.environ.get('CW_RELAY_SECRET').strip()
+                rel_r = requests.post(
+                    relay_url,
+                    headers=rel_hdrs,
+                    json={'net_id': test_netid.strip().lower(), 'password': test_pwd.strip()},
+                    timeout=(4, 8),
+                )
+                diag["cw_relay_time"] = round(time.time() - t_rel0, 3)
+                diag["cw_relay_status"] = rel_r.status_code
+                diag["cw_relay_preview"] = (rel_r.text or "")[:250]
+            except Exception as re_ex:
+                diag["cw_relay_exception"] = cw_scraper._redact_proxy_creds(re_ex)
         try:
             t_cw0 = time.time()
             cw_sess = cw_scraper._create_session()
             cw_hdrs = dict(cw_scraper.CW_HEADERS)
             cw_hdrs['X-Net-ID'] = test_netid.strip().upper()
-            diag["cw_relay_configured"] = bool(os.environ.get('CW_RELAY_URL'))
-            diag["portal_proxy_configured"] = bool(cw_scraper._get_configured_proxies())
-            diag["portal_proxy_count"] = len(cw_scraper._get_configured_proxies())
             if diag["portal_proxy_configured"]:
                 try:
-                    diag["proxy_egress_ip"] = cw_sess.get('https://api.ipify.org', timeout=6).text.strip()
+                    diag["proxy_egress_ip"] = cw_sess.get('https://api.ipify.org', timeout=5).text.strip()
                 except Exception as pe:
                     diag["proxy_egress_err"] = cw_scraper._redact_proxy_creds(pe)
             sp_r = cw_sess.post(
                 'https://api.campusweb.in/api/student-portal/login',
                 headers=cw_hdrs,
                 json={'net_id': test_netid.strip().lower(), 'password': test_pwd.strip()},
-                timeout=12,
+                timeout=(4, 6),
             )
             diag["cw_direct_time"] = round(time.time() - t_cw0, 3)
             diag["cw_direct_status"] = sp_r.status_code
