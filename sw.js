@@ -1,5 +1,5 @@
 // Change this version number every time you want to force phones to update!
-const CACHE_NAME = 'srm-hub-v153-fix-glitch-home-explore';
+const CACHE_NAME = 'srm-hub-v156-fast-abr-ios-video';
 
 const ASSETS_TO_CACHE = [
     '/',

@@ -7956,7 +7956,10 @@ def bc_stream_proxy():
             fwd_headers[k] = v
     if host in ('music.youtube.com', 'www.youtube.com', 'youtube.com', 's.youtube.com'):
         fwd_headers['Accept-Language'] = 'en-IN,en;q=0.9'
-    fwd_headers['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36'
+    if 'c=IOS' in target_url:
+        fwd_headers['User-Agent'] = 'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)'
+    else:
+        fwd_headers['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36'
     if host == 'music.youtube.com':
         fwd_headers['Origin'] = 'https://music.youtube.com'
         fwd_headers['Referer'] = 'https://music.youtube.com/'
