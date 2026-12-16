@@ -4637,14 +4637,22 @@ def get_video_match():
                 return jsonify({'success': False, 'error': 'No video found'})
 
             embeddable = []
-            for candidate in unique_vids[:3]:
+            def _probe_oembed(cid):
                 try:
-                    oembed_url = f"https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v={candidate}&format=json"
-                    with urllib.request.urlopen(urllib.request.Request(oembed_url, headers={'User-Agent': 'Mozilla/5.0'}), timeout=2.5) as o_res:
+                    oembed_url = f"https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v={cid}&format=json"
+                    with urllib.request.urlopen(urllib.request.Request(oembed_url, headers={'User-Agent': 'Mozilla/5.0'}), timeout=2.0) as o_res:
                         if o_res.status == 200:
-                            embeddable.append(candidate)
+                            return cid
                 except Exception:
-                    continue
+                    return None
+                return None
+
+            with concurrent.futures.ThreadPoolExecutor(max_workers=3) as oex:
+                futs = [oex.submit(_probe_oembed, c) for c in unique_vids[:3]]
+                for f in futs:
+                    res_id = f.result()
+                    if res_id:
+                        embeddable.append(res_id)
 
             final_candidates = embeddable + [v for v in unique_vids if v not in embeddable]
             vid = final_candidates[0]
@@ -8454,6 +8462,193 @@ def bc_spotify_canvas():
         return jsonify({'url': None})
 
 
+_BC_APPLE_TOKEN = {'val': None, 'exp': 0}
+_BC_COMMUNITY_CANVAS = {'items': [], 'exp': 0}
+_BC_CANVAS_CACHE = {}
+
+def _bc_norm_canvas_text(txt):
+    if not txt:
+        return ''
+    s = re.sub(r'\(.*?\)|\[.*?\]', ' ', str(txt)).lower()
+    s = re.sub(r'[^a-z0-9\s]', ' ', s)
+    return re.sub(r'\s+', ' ', s).strip()
+
+def _bc_get_apple_token():
+    now = time.time()
+    if _BC_APPLE_TOKEN['val'] and now < _BC_APPLE_TOKEN['exp'] - 120:
+        return _BC_APPLE_TOKEN['val']
+    try:
+        r = _BC_HTTP.get('https://music.apple.com/in/browse', headers={'User-Agent': 'Mozilla/5.0 Chrome/135.0.0.0'}, timeout=6)
+        if not r.ok:
+            return None
+        scripts = re.findall(r'/assets/index(?:-legacy)?[~-][A-Za-z0-9_-]+\.js', r.text)
+        for sp in scripts[:3]:
+            js = _BC_HTTP.get('https://music.apple.com' + sp, headers={'User-Agent': 'Mozilla/5.0'}, timeout=8)
+            if not js.ok:
+                continue
+            jwts = list(dict.fromkeys(re.findall(r'ey[A-Za-z0-9_-]+\.ey[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+', js.text)))
+            chosen = None
+            for jwt_tok in jwts:
+                try:
+                    parts = jwt_tok.split('.')
+                    hdr = base64.urlsafe_b64decode(parts[0] + '==').decode('utf-8', errors='ignore')
+                    pld = base64.urlsafe_b64decode(parts[1] + '==').decode('utf-8', errors='ignore')
+                    if 'WebPlayKid' in hdr or 'AMPWebPlay' in pld:
+                        chosen = jwt_tok
+                        exp_m = re.search(r'"exp"\s*:\s*(\d+)', pld)
+                        _BC_APPLE_TOKEN['exp'] = int(exp_m.group(1)) if exp_m else (now + 3600)
+                        break
+                except Exception:
+                    continue
+            if chosen:
+                _BC_APPLE_TOKEN['val'] = chosen
+                return chosen
+    except Exception:
+        pass
+    return None
+
+def _bc_pick_apple_motion(ev):
+    if not isinstance(ev, dict):
+        return None, None
+    def _link(k):
+        obj = ev.get(k) or {}
+        if not isinstance(obj, dict):
+            return None
+        return obj.get('video') or obj.get('videoUrl') or obj.get('hlsUrl') or obj.get('url')
+    tall = _link('motionDetailTall') or _link('motionTallVideo3x4')
+    square = _link('motionDetailSquare') or _link('motionSquareVideo1x1')
+    raw = _link('motionDetailRaw')
+    primary = tall or square or raw
+    fallback = next((u for u in (square, tall, raw) if u and u != primary), None)
+    return primary, fallback
+
+def _bc_lookup_apple_canvas(title, artist, album):
+    tok = _bc_get_apple_token()
+    if not tok:
+        return None
+    want_title = _bc_norm_canvas_text(title)
+    want_artist = _bc_norm_canvas_text(artist).split(',')[0].strip()
+    term = f"{artist} {title}".strip()
+    headers = {'Authorization': f'Bearer {tok}', 'Origin': 'https://music.apple.com', 'User-Agent': 'Mozilla/5.0 Chrome/135.0.0.0'}
+    for sf in ('in', 'us'):
+        try:
+            r = _BC_HTTP.get(
+                f'https://amp-api.music.apple.com/v1/catalog/{sf}/search',
+                params={'term': term, 'types': 'songs', 'limit': '8', 'extend': 'editorialVideo', 'include': 'albums'},
+                headers=headers,
+                timeout=4.5,
+            )
+            if r.status_code == 401:
+                _BC_APPLE_TOKEN['val'] = None
+                return None
+            if not r.ok:
+                continue
+            songs = ((r.json().get('results') or {}).get('songs') or {}).get('data') or []
+            alb_ids = []
+            for s in songs[:5]:
+                attrs = s.get('attributes') or {}
+                sname = _bc_norm_canvas_text(attrs.get('name'))
+                sart = _bc_norm_canvas_text(attrs.get('artistName'))
+                if want_title and sname and want_title not in sname and sname not in want_title:
+                    continue
+                if want_artist and sart and want_artist.split()[0] not in sart:
+                    continue
+                prim, fb = _bc_pick_apple_motion(attrs.get('editorialVideo'))
+                if prim:
+                    return {'url': prim, 'fallbackUrl': fb, 'source': 'apple', 'portrait': True}
+                rel_albs = (((s.get('relationships') or {}).get('albums') or {}).get('data')) or []
+                if rel_albs and rel_albs[0].get('id') and not str(rel_albs[0]['id']).startswith('pl.'):
+                    alb_ids.append(rel_albs[0]['id'])
+            for aid in alb_ids[:2]:
+                ar = _BC_HTTP.get(f'https://amp-api.music.apple.com/v1/catalog/{sf}/albums/{aid}', params={'extend': 'editorialVideo'}, headers=headers, timeout=4.0)
+                if ar.ok:
+                    d0 = (ar.json().get('data') or [{}])[0]
+                    attrs = d0.get('attributes') or {}
+                    prim, fb = _bc_pick_apple_motion(attrs.get('editorialVideo'))
+                    if prim:
+                        return {'url': prim, 'fallbackUrl': fb, 'source': 'apple', 'portrait': True}
+        except Exception:
+            continue
+    return None
+
+def _bc_lookup_tidal_canvas(title, artist):
+    want_title = _bc_norm_canvas_text(title)
+    first_artist = _bc_norm_canvas_text(artist).split(',')[0].strip()
+    q = f"{artist} {title}".strip()
+    for cc in ('IN', 'US'):
+        try:
+            r = _BC_HTTP.get(
+                'https://api.tidal.com/v1/search',
+                params={'query': q, 'limit': '8', 'types': 'TRACKS', 'countryCode': cc},
+                headers={'X-Tidal-Token': 'vNVdglQOjFJJGG2U', 'User-Agent': 'Mozilla/5.0'},
+                timeout=4.0,
+            )
+            if not r.ok:
+                continue
+            items = ((r.json().get('tracks') or {}).get('items')) or []
+            for it in items:
+                tn = _bc_norm_canvas_text(it.get('title'))
+                arts = ' '.join(_bc_norm_canvas_text(a.get('name')) for a in (it.get('artists') or []))
+                if want_title and tn and want_title not in tn and tn not in want_title:
+                    continue
+                if first_artist and first_artist.split()[0] not in arts:
+                    continue
+                vc = (it.get('album') or {}).get('videoCover')
+                if vc:
+                    slug = str(vc).replace('-', '/')
+                    return {'url': f'https://resources.tidal.com/videos/{slug}/1280x1280.mp4', 'fallbackUrl': None, 'source': 'tidal', 'portrait': False}
+        except Exception:
+            continue
+    return None
+
+def _bc_lookup_community_canvas(title, artist):
+    now = time.time()
+    if not _BC_COMMUNITY_CANVAS['items'] or now > _BC_COMMUNITY_CANVAS['exp']:
+        try:
+            r = _BC_HTTP.get('https://vivimusicanvas.mkmdevilmi.workers.dev/canvas.json', timeout=4.0)
+            if r.ok:
+                _BC_COMMUNITY_CANVAS['items'] = (r.json().get('items') or [])
+                _BC_COMMUNITY_CANVAS['exp'] = now + 1800
+        except Exception:
+            _BC_COMMUNITY_CANVAS['exp'] = now + 300
+    want_t = _bc_norm_canvas_text(title)
+    want_a = _bc_norm_canvas_text(artist).split(',')[0].strip()
+    if not want_t or not want_a:
+        return None
+    for row in _BC_COMMUNITY_CANVAS['items']:
+        rt = _bc_norm_canvas_text(row.get('song'))
+        ra = _bc_norm_canvas_text(row.get('artist'))
+        u = row.get('url')
+        if u and rt and ra and (want_t in rt or rt in want_t) and (want_a.split()[0] in ra or ra in want_a):
+            return {'url': u, 'fallbackUrl': None, 'source': 'community', 'portrait': True}
+    return None
+
+@app.route('/api/bc/canvas', methods=['GET'])
+def bc_canvas_lookup():
+    title = (request.args.get('title') or '').strip()
+    artist = (request.args.get('artist') or '').strip()
+    album = (request.args.get('album') or '').strip()
+    if not title or not artist:
+        return jsonify({'url': None})
+    ck = (_bc_norm_canvas_text(title), _bc_norm_canvas_text(artist))
+    now = time.time()
+    hit = _BC_CANVAS_CACHE.get(ck)
+    if hit and now < hit['exp']:
+        return jsonify(hit['data'])
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as ex:
+        f_apple = ex.submit(_bc_lookup_apple_canvas, title, artist, album)
+        f_tidal = ex.submit(_bc_lookup_tidal_canvas, title, artist)
+        f_comm = ex.submit(_bc_lookup_community_canvas, title, artist)
+        res = f_apple.result(timeout=6) or f_tidal.result(timeout=6) or f_comm.result(timeout=6)
+
+    data = res or {'url': None, 'fallbackUrl': None, 'source': None}
+    if len(_BC_CANVAS_CACHE) > 256:
+        _BC_CANVAS_CACHE.clear()
+    _BC_CANVAS_CACHE[ck] = {'data': data, 'exp': now + (21600 if res else 1800)}
+    return jsonify(data)
+
+
 @app.route('/downloads/extension.json', methods=['GET'])
 def serve_extension_manifest():
     return jsonify({
@@ -8587,6 +8782,7 @@ def _bc_prewarm_worker():
                 hdrs = {'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': '*', 'Content-Type': r.headers.get('Content-Type', 'application/json'), 'Content-Length': str(len(r.content))}
                 _bc_cache_set(('POST_BROWSE', bid, ''), 200, hdrs, r.content)
         _build_india_home_payload()
+        _bc_get_apple_token()
     except Exception:
         pass
 
