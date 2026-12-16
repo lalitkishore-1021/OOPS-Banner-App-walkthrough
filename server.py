@@ -4174,14 +4174,21 @@ def _build_india_home_payload():
         f_romantic = ex.submit(fetch_artist_catalog_tracks, 'arijit singh romantic hindi hits', 14)
         f_evergreen = ex.submit(fetch_artist_catalog_tracks, 'bollywood evergreen hits pritam kk', 14)
 
-        top_india = f_top.result(timeout=6) or []
-        all_india = f_all_in.result(timeout=6) or []
-        indie_tracks = f_indie.result(timeout=6) or []
-        telugu_tracks = f_telugu.result(timeout=6) or []
-        tamil_tracks = f_tamil.result(timeout=6) or []
-        punjabi_tracks = f_punjabi.result(timeout=6) or []
-        romantic_tracks = f_romantic.result(timeout=6) or []
-        evergreen_tracks = f_evergreen.result(timeout=6) or []
+        def _safe_res(fut, default=None):
+            try:
+                val = fut.result(timeout=6)
+                return val if val is not None else ([] if default is None else default)
+            except Exception:
+                return [] if default is None else default
+
+        top_india = _safe_res(f_top)
+        all_india = _safe_res(f_all_in)
+        indie_tracks = _safe_res(f_indie)
+        telugu_tracks = _safe_res(f_telugu)
+        tamil_tracks = _safe_res(f_tamil)
+        punjabi_tracks = _safe_res(f_punjabi)
+        romantic_tracks = _safe_res(f_romantic)
+        evergreen_tracks = _safe_res(f_evergreen)
 
     used_covs = set()
     def _unique_cover(lst, fallback):
@@ -4285,9 +4292,14 @@ def get_music_explore_india():
             f_chart = ex.submit(fetch_jiosaavn_playlist_tracks, '1134548194', 25)
             f_bolly = ex.submit(fetch_jiosaavn_playlist_tracks, '1134543272', 20)
             f_albums = ex.submit(_fetch_albums_india)
-            charts = f_chart.result(timeout=6) or []
-            bolly = f_bolly.result(timeout=6) or []
-            albums = f_albums.result(timeout=6) or []
+            def _safe_ex(fut):
+                try:
+                    return fut.result(timeout=6) or []
+                except Exception:
+                    return []
+            charts = _safe_ex(f_chart)
+            bolly = _safe_ex(f_bolly)
+            albums = _safe_ex(f_albums)
 
         payload = {
             'success': True,
@@ -7952,9 +7964,9 @@ def bc_stream_proxy():
                         ctx_client['visitorData'] = in_vd
                         fwd_headers['X-Goog-Visitor-Id'] = in_vd
                     body = json.dumps(jbody).encode('utf-8')
-                    if bid in ('FEmusic_home', 'FEmusic_explore', 'FEmusic_moods_and_genres', 'FEmusic_new_releases') and not has_cont:
+                    if bid and not has_cont:
                         cache_key = ('POST_BROWSE', bid, jbody.get('params') or '')
-                        cache_ttl = 300
+                        cache_ttl = 1800 if bid in ('FEmusic_moods_and_genres', 'FEmusic_moods_and_genres_category', 'FEmusic_moods_and_genres_section') else 300
             except Exception:
                 pass
         elif path == '/youtubei/v1/player':

@@ -1,5 +1,5 @@
 // Change this version number every time you want to force phones to update!
-const CACHE_NAME = 'srm-hub-v152-canvas-toggle-share';
+const CACHE_NAME = 'srm-hub-v153-fix-glitch-home-explore';
 
 const ASSETS_TO_CACHE = [
     '/',
