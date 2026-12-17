@@ -1,5 +1,5 @@
 // Change this version number every time you want to force phones to update!
-const CACHE_NAME = 'srm-hub-v161-20s-hook-loop';
+const CACHE_NAME = 'srm-hub-v162-seamless-20s-video';
 
 const ASSETS_TO_CACHE = [
     '/',
