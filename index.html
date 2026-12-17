@@ -6762,7 +6762,7 @@
             position: absolute;
             inset: 0;
             z-index: 2;
-            background: radial-gradient(circle at 30% 15%, rgba(139, 92, 246, 0.16), transparent 55%), #07070c;
+            background: radial-gradient(circle at 25% 12%, rgba(139, 92, 246, 0.24), transparent 55%), #0c0c13;
             display: flex;
             flex-direction: column;
             padding: 20px 18px 110px;
@@ -6774,11 +6774,11 @@
             visibility: hidden;
             pointer-events: none;
         }
-        @keyframes srmMusicPulse { 0% { opacity: 0.45; } 50% { opacity: 0.85; } 100% { opacity: 0.45; } }
+        @keyframes srmMusicPulse { 0% { opacity: 0.55; } 50% { opacity: 0.95; } 100% { opacity: 0.55; } }
         .srm-ml-skel {
             border-radius: 16px;
-            background: linear-gradient(135deg, rgba(255,255,255,0.08), rgba(255,255,255,0.03));
-            animation: srmMusicPulse 1.3s ease-in-out infinite;
+            background: linear-gradient(135deg, rgba(255,255,255,0.14), rgba(255,255,255,0.06));
+            animation: srmMusicPulse 1.2s ease-in-out infinite;
         }
         body.in-music-lounge #levyra-bottom-dock.levyra-bottom-dock,
         #levyra-bottom-dock.levyra-bottom-dock { display: none !important; }
@@ -11614,7 +11614,7 @@
                         <p class="action-sub">View OOPs banners & projects</p>
                     </div>
                 </div>
-                <div class="action-card" onclick="switchView('music-view'); loadMusicList();">
+                <div class="action-card" onmouseenter="loadMusicList()" ontouchstart="loadMusicList()" onclick="switchView('music-view'); loadMusicList();">
                     <div class="action-icon" style="color: #00E5FF;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <path d="M9 18V5l12-2v13"></path>
                         <circle cx="6" cy="18" r="3"></circle>
@@ -11928,7 +11928,7 @@
             <div id="srm-music-loader" aria-hidden="true">
                 <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;">
                     <div style="font-size:24px;font-weight:800;letter-spacing:-0.02em;color:#fff;">Music Lounge</div>
-                    <div style="width:74px;height:30px;border-radius:999px;background:rgba(255,255,255,0.1);"></div>
+                    <div style="padding:6px 12px;border-radius:999px;background:rgba(139,92,246,0.22);border:1px solid rgba(167,139,250,0.35);font-size:11px;font-weight:700;color:#e9d5ff;">Opening…</div>
                 </div>
                 <div style="font-size:14px;font-weight:700;color:rgba(255,255,255,0.75);margin-bottom:12px;">Top Picks for You</div>
                 <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:22px;">
