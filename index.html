@@ -6756,7 +6756,29 @@
             width: 100%;
             height: 100%;
             border: 0;
-            background: #000000;
+            background: #06060a;
+        }
+        #srm-music-loader {
+            position: absolute;
+            inset: 0;
+            z-index: 2;
+            background: radial-gradient(circle at 30% 15%, rgba(139, 92, 246, 0.16), transparent 55%), #07070c;
+            display: flex;
+            flex-direction: column;
+            padding: 20px 18px 110px;
+            transition: opacity 0.25s ease, visibility 0.25s ease;
+            pointer-events: auto;
+        }
+        #srm-music-loader.ready {
+            opacity: 0;
+            visibility: hidden;
+            pointer-events: none;
+        }
+        @keyframes srmMusicPulse { 0% { opacity: 0.45; } 50% { opacity: 0.85; } 100% { opacity: 0.45; } }
+        .srm-ml-skel {
+            border-radius: 16px;
+            background: linear-gradient(135deg, rgba(255,255,255,0.08), rgba(255,255,255,0.03));
+            animation: srmMusicPulse 1.3s ease-in-out infinite;
         }
         body.in-music-lounge #levyra-bottom-dock.levyra-bottom-dock,
         #levyra-bottom-dock.levyra-bottom-dock { display: none !important; }
@@ -11903,6 +11925,24 @@
         </div>
 
         <div id="music-view" class="app-view">
+            <div id="srm-music-loader" aria-hidden="true">
+                <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;">
+                    <div style="font-size:24px;font-weight:800;letter-spacing:-0.02em;color:#fff;">Music Lounge</div>
+                    <div style="width:74px;height:30px;border-radius:999px;background:rgba(255,255,255,0.1);"></div>
+                </div>
+                <div style="font-size:14px;font-weight:700;color:rgba(255,255,255,0.75);margin-bottom:12px;">Top Picks for You</div>
+                <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:22px;">
+                    <div class="srm-ml-skel" style="height:200px;"></div>
+                    <div class="srm-ml-skel" style="height:200px;"></div>
+                </div>
+                <div style="font-size:14px;font-weight:700;color:rgba(255,255,255,0.7);margin-bottom:12px;">Trending India</div>
+                <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;">
+                    <div class="srm-ml-skel" style="height:56px;"></div>
+                    <div class="srm-ml-skel" style="height:56px;"></div>
+                    <div class="srm-ml-skel" style="height:56px;"></div>
+                    <div class="srm-ml-skel" style="height:56px;"></div>
+                </div>
+            </div>
             <iframe id="srm-music-app-frame" title="Music Lounge" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" referrerpolicy="no-referrer-when-downgrade"></iframe>
         </div>
         <div id="events-view" class="app-view">
@@ -17659,16 +17699,37 @@ function checkAndShowHolidayBanner(viewId) {
             } catch(e) {}
         }
 
+        function markMusicFrameReady() {
+            const loader = document.getElementById('srm-music-loader');
+            if (loader) loader.classList.add('ready');
+        }
+
         async function loadMusicList() {
             const frame = document.getElementById('srm-music-app-frame');
             if (!frame) return;
             if (!frame.dataset.loaded) {
                 frame.dataset.loaded = '1';
-                frame.addEventListener('load', () => syncMusicAppContext());
+                frame.addEventListener('load', () => {
+                    syncMusicAppContext();
+                    setTimeout(markMusicFrameReady, 300);
+                });
                 frame.src = '/music-app/home';
             } else {
                 syncMusicAppContext();
+                markMusicFrameReady();
             }
+        }
+
+        if (typeof window !== 'undefined') {
+            window.addEventListener('load', () => {
+                setTimeout(() => {
+                    try {
+                        if (localStorage.getItem('srm_current_user') || localStorage.getItem('squadProfile')) {
+                            loadMusicList();
+                        }
+                    } catch(e) {}
+                }, 2000);
+            });
         }
 
         function setHostChromeColors(topColor, navColor) {
@@ -17686,7 +17747,9 @@ function checkAndShowHolidayBanner(viewId) {
 
         window.addEventListener('message', (event) => {
             if (event.origin !== window.location.origin || !event.data) return;
-            if (event.data.type === 'srm-hub:exit' && typeof exitMusicLounge === 'function') {
+            if (event.data.type === 'srm-music-app:ready') {
+                markMusicFrameReady();
+            } else if (event.data.type === 'srm-hub:exit' && typeof exitMusicLounge === 'function') {
                 exitMusicLounge();
             } else if (event.data.type === 'srm-hub:theme-color') {
                 setHostChromeColors(event.data.color || '#000000', event.data.navColor || event.data.color || '#000000');

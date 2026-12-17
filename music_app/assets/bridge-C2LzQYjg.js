@@ -1,0 +1,1 @@
+import{a as e,n as t}from"./react-CryvP2hM.js";function n(){return e.getQueryData(t)?.bridge??null}export{n as t};
