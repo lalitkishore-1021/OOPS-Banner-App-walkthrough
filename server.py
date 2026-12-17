@@ -2178,6 +2178,25 @@ def delete_lostfound(item_id):
 
 # --- MUSIC LOUNGE ROUTES ---
 
+_MUSIC_COVER_CACHE = {}
+_MUSIC_COVER_CACHE_LOCK = threading.Lock()
+_MUSIC_COVER_CACHE_MAX = 150
+
+def _cache_music_cover(track_id, c_data):
+    if not c_data or not isinstance(c_data, str) or not c_data.startswith('data:image'):
+        return None
+    try:
+        header, encoded = c_data.split(',', 1)
+        mime_type = header.split(':')[1].split(';')[0]
+        decoded = base64.b64decode(encoded)
+        with _MUSIC_COVER_CACHE_LOCK:
+            if len(_MUSIC_COVER_CACHE) >= _MUSIC_COVER_CACHE_MAX and track_id not in _MUSIC_COVER_CACHE:
+                _MUSIC_COVER_CACHE.pop(next(iter(_MUSIC_COVER_CACHE)), None)
+            _MUSIC_COVER_CACHE[int(track_id)] = (decoded, mime_type)
+        return (decoded, mime_type)
+    except Exception:
+        return None
+
 @app.route('/api/music', methods=['GET'])
 def get_music():
     conn = get_db()
@@ -2197,6 +2216,7 @@ def get_music():
             if str(c_data).startswith('http'):
                 row['cover_url'] = c_data
             else:
+                _cache_music_cover(row['id'], c_data)
                 row['cover_url'] = f"/api/music/cover/{row['id']}"
         else:
             row['cover_url'] = None
@@ -2212,6 +2232,12 @@ from flask import Response
 
 @app.route('/api/music/cover/<int:track_id>', methods=['GET'])
 def get_music_cover(track_id):
+    with _MUSIC_COVER_CACHE_LOCK:
+        cached = _MUSIC_COVER_CACHE.get(track_id)
+    if cached:
+        decoded, mime_type = cached
+        return Response(decoded, mimetype=mime_type, headers={'Cache-Control': 'public, max-age=31536000, immutable'})
+
     conn = get_db()
     cur = conn.cursor()
     if DATABASE_URL:
@@ -2224,15 +2250,10 @@ def get_music_cover(track_id):
     conn.close()
     
     if row and row[0]:
-        c_data = row[0]
-        if c_data.startswith('data:image'):
-            try:
-                header, encoded = c_data.split(',', 1)
-                mime_type = header.split(':')[1].split(';')[0]
-                decoded = base64.b64decode(encoded)
-                return Response(decoded, mimetype=mime_type, headers={'Cache-Control': 'public, max-age=31536000'})
-            except Exception:
-                pass
+        cached = _cache_music_cover(track_id, row[0])
+        if cached:
+            decoded, mime_type = cached
+            return Response(decoded, mimetype=mime_type, headers={'Cache-Control': 'public, max-age=31536000, immutable'})
     return Response(status=404)
 
 
@@ -2560,6 +2581,8 @@ def delete_music(track_id):
         else:
             cur.execute("DELETE FROM music_hub WHERE id = ?", (track_id,))
         conn.commit()
+        with _MUSIC_COVER_CACHE_LOCK:
+            _MUSIC_COVER_CACHE.pop(int(track_id), None)
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)}), 500
     finally:

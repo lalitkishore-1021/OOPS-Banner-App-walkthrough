@@ -1,1 +1,0 @@
-import{a as e,n as t}from"./react-BPQaorKX.js";function n(){return e.getQueryData(t)?.bridge??null}export{n as t};

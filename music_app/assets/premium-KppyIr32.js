@@ -1,1 +1,0 @@
-import{t as e}from"./react-BPQaorKX.js";import{p as t}from"./innertube-ECm1auLM.js";var n=`bitchord:youtube-premium-audio`,r=e()(e=>({enabled:localStorage.getItem(n)===`1`,setEnabled:t=>{localStorage.setItem(n,t?`1`:`0`),e({enabled:t})}}));function i(){return r.getState().enabled&&t().signedIn}export{r as n,i as t};
