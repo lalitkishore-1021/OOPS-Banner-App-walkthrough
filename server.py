@@ -4644,10 +4644,14 @@ def get_video_match():
         })
         with urllib.request.urlopen(req, timeout=5) as res:
             html_text = res.read().decode('utf-8', errors='replace')
-            vids = re.findall(r'"videoId":"([a-zA-Z0-9_-]{11})"', html_text)
+            shorts_ids = set(re.findall(r'/shorts/([a-zA-Z0-9_-]{11})', html_text))
+            vids = re.findall(r'"videoRenderer":\{"videoId":"([a-zA-Z0-9_-]{11})"', html_text)
+            if not vids:
+                vids = re.findall(r'"videoId":"([a-zA-Z0-9_-]{11})"', html_text)
             if not vids:
                 vids = re.findall(r'/watch\?v=([a-zA-Z0-9_-]{11})', html_text)
-            unique_vids = list(dict.fromkeys(vids))[:5]
+            non_shorts = [v for v in vids if v not in shorts_ids]
+            unique_vids = list(dict.fromkeys(non_shorts or vids))[:6]
     except Exception:
         unique_vids = []
 
@@ -4685,8 +4689,8 @@ def get_video_match():
                 return None
             return None
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as oex:
-            futs = [oex.submit(_probe_oembed, c) for c in unique_vids[:3]]
+        with concurrent.futures.ThreadPoolExecutor(max_workers=5) as oex:
+            futs = [oex.submit(_probe_oembed, c) for c in unique_vids[:5]]
             for f in futs:
                 res_id = f.result()
                 if res_id:
@@ -4694,8 +4698,8 @@ def get_video_match():
 
         final_candidates = embeddable + [v for v in unique_vids if v not in embeddable]
         vid = final_candidates[0]
-        _video_match_cache[cache_key] = {'timestamp': now, 'video_id': vid, 'candidates': final_candidates[:4]}
-        return jsonify({'success': True, 'video_id': vid, 'candidates': final_candidates[:4]})
+        _video_match_cache[cache_key] = {'timestamp': now, 'video_id': vid, 'candidates': final_candidates[:5]}
+        return jsonify({'success': True, 'video_id': vid, 'candidates': final_candidates[:5]})
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)})
 
