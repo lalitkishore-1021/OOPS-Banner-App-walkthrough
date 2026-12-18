@@ -16263,9 +16263,6 @@
             const fab = document.querySelector('.main-fab');
             if(menu) menu.classList.toggle('active');
             if(fab) fab.classList.toggle('active');
-            if (menu && menu.classList.contains('active') && typeof ensureGta6PreloadVideo === 'function') {
-                ensureGta6PreloadVideo(true);
-            }
         }
         
         // Close FAB menu when clicking outside
@@ -22796,9 +22793,6 @@ function predictDateRangeUI() {
         function openThemesModal() {
             const modal = document.getElementById('themes-modal');
             if (!modal) return;
-            preloadGta5IntroAudio();
-            if (typeof ensureGta6PreloadVideo === 'function') ensureGta6PreloadVideo(true);
-            if (typeof ensureShubhPreloadVideo === 'function') ensureShubhPreloadVideo(true);
             updateThemesModalUI();
             modal.style.display = 'flex';
             if (typeof playUiSound === 'function') playUiSound('tab');
@@ -24190,16 +24184,9 @@ function predictDateRangeUI() {
             }
         });
 
-        // Apply immediately on parse & warm up theme intro videos on idle broadband/4G
+        // Apply immediately on parse (theme intro videos/audio are lazy-loaded only on theme selection)
         initUiThemeSystem();
         document.addEventListener('DOMContentLoaded', initUiThemeSystem);
-        window.addEventListener('load', () => setTimeout(() => {
-            preloadGta5IntroAudio();
-            const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
-            const eagerBoot = !(conn && (conn.saveData || (conn.effectiveType && conn.effectiveType !== '4g')));
-            ensureGta6PreloadVideo(eagerBoot);
-            ensureShubhPreloadVideo(eagerBoot);
-        }, 1200));
         setInterval(() => {
             const active = getActiveUiTheme();
             if (active === 'gta6') updateGta6HudBar();

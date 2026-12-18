@@ -8086,6 +8086,12 @@ def bc_stream_proxy():
         if upstream.headers.get(hk):
             out_headers[hk] = upstream.headers[hk]
 
+    if not was_compressed and upstream.headers.get('Content-Length'):
+        out_headers['Content-Length'] = upstream.headers['Content-Length']
+
+    if host in ('i.ytimg.com', 'ytimg.com', 'lh3.googleusercontent.com', 'yt3.ggpht.com', 'is1-ssl.mzstatic.com') or host.endswith(('.ytimg.com', '.ggpht.com')):
+        out_headers.setdefault('Cache-Control', 'public, max-age=86400')
+
     if cache_key and cache_ttl > 0 and upstream.status_code == 200:
         raw_bytes = upstream.content
         if host == 'www.youtube.com' and path == '/sw.js_data':
@@ -8097,12 +8103,18 @@ def bc_stream_proxy():
                     raw_bytes = txt.encode('utf-8')
                 except Exception:
                     pass
+        out_headers['Cache-Control'] = f'public, max-age={cache_ttl}'
         out_headers['Content-Length'] = str(len(raw_bytes))
         _bc_cache_set(cache_key, upstream.status_code, out_headers, raw_bytes)
+        ctype_l = (out_headers.get('Content-Type') or '').lower()
+        if not was_compressed and len(raw_bytes) > 1024 and 'gzip' in (request.headers.get('Accept-Encoding') or '').lower() and any(t in ctype_l for t in ('json', 'javascript', 'text/', 'xml')):
+            import gzip
+            gz_bytes = gzip.compress(raw_bytes, compresslevel=6)
+            gz_headers = dict(out_headers)
+            gz_headers['Content-Encoding'] = 'gzip'
+            gz_headers['Content-Length'] = str(len(gz_bytes))
+            return Response(gz_bytes, status=upstream.status_code, headers=gz_headers)
         return Response(raw_bytes, status=upstream.status_code, headers=out_headers)
-
-    if not was_compressed and upstream.headers.get('Content-Length'):
-        out_headers['Content-Length'] = upstream.headers['Content-Length']
 
     def generate():
         try:
@@ -8784,7 +8796,7 @@ def serve_music_app(subpath=''):
     if clean.startswith(('assets/', 'models/')) or ('.' in last_seg and not clean.endswith('.html')):
         return "Asset not found", 404
     resp = send_from_directory(MUSIC_APP_DIR, 'index.html')
-    resp.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate, max-age=0'
+    resp.headers['Cache-Control'] = 'no-cache, must-revalidate'
     return resp
 
 
@@ -8806,9 +8818,7 @@ def shubh_intro_asset():
 @app.route('/')
 def serve_index():
     response = send_from_directory('.', 'index.html')
-    response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate, max-age=0'
-    response.headers['Pragma'] = 'no-cache'
-    response.headers['Expires'] = '0'
+    response.headers['Cache-Control'] = 'no-cache, must-revalidate'
     return response
 
 @app.route('/<path:path>')
@@ -8821,15 +8831,17 @@ def serve_static(path):
         
     response = send_from_directory('.', path)
     clean_p = path.lower().strip()
-    # sw.js, manifest.json, and HTML files must NEVER be cached by browser or service worker
-    if clean_p in ('sw.js', 'manifest.json', 'index.html') or clean_p.endswith(('/sw.js', '/manifest.json', '.html')):
+    # sw.js must never be cached; HTML uses ETag revalidation (304) instead of no-store to save 1.5MB/load
+    if clean_p == 'sw.js' or clean_p.endswith('/sw.js'):
         response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate, max-age=0'
         response.headers['Pragma'] = 'no-cache'
         response.headers['Expires'] = '0'
-    elif path.startswith(('images/', 'audio/', 'video/')) or path.endswith(('.css', '.png', '.jpg', '.jpeg', '.gif', '.svg', '.woff', '.woff2', '.wav', '.mp3', '.mp4', '.webm')):
-        response.headers['Cache-Control'] = 'public, max-age=86400'
+    elif clean_p in ('manifest.json', 'index.html') or clean_p.endswith(('/manifest.json', '.html')):
+        response.headers['Cache-Control'] = 'no-cache, must-revalidate'
+    elif path.startswith(('images/', 'audio/', 'video/')) or path.endswith(('.css', '.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp', '.woff', '.woff2', '.wav', '.mp3', '.mp4', '.webm')):
+        response.headers['Cache-Control'] = 'public, max-age=2592000'
     elif path.endswith('.js') and clean_p != 'sw.js':
-        response.headers['Cache-Control'] = 'public, max-age=86400'
+        response.headers['Cache-Control'] = 'public, max-age=2592000'
     return response
 
 def _bc_prewarm_worker():
