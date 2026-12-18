@@ -1,5 +1,5 @@
 // Change this version number every time you want to force phones to update!
-const CACHE_NAME = 'srm-hub-v163-fast-embed-video';
+const CACHE_NAME = 'srm-hub-v164-bandwidth-saver';
 
 const ASSETS_TO_CACHE = [
     '/',
@@ -78,6 +78,29 @@ self.addEventListener('fetch', (event) => {
         url.hostname.includes('youtube.com')
     ) {
         return; 
+    }
+
+    // Static immutable assets: Cache-First so repeat opens use 0 bytes from Render
+    const isImmutableStatic =
+        url.pathname.startsWith('/images/') ||
+        url.pathname.startsWith('/music-app/assets/') ||
+        url.pathname.startsWith('/music-app/models/') ||
+        url.pathname.match(/\.(png|jpg|jpeg|webp|svg|woff2|onnx|wasm)$/i);
+
+    if (isImmutableStatic && event.request.method === 'GET') {
+        event.respondWith(
+            caches.match(event.request).then((cached) => {
+                if (cached) return cached;
+                return fetch(event.request).then((networkResponse) => {
+                    if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
+                        const clone = networkResponse.clone();
+                        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+                    }
+                    return networkResponse;
+                });
+            })
+        );
+        return;
     }
 
     event.respondWith(
